@@ -7,18 +7,25 @@ Reads `results/metrics.json` (from `cargo run -p ky-bench --release`) where it
 exists and combines it with the gas figures measured under Foundry, writing a
 self-contained `web/index.html` that makes no external requests.
 
+Design concept: an instrument readout, not an admin panel. The project's whole
+thesis is "measured, not estimated," so the page borrows the vocabulary of a
+measurement device -- a bezel with a live indicator, a log-scale ladder chart
+with a threshold line, hairline graticules behind every bar -- rather than the
+generic rounded-card SaaS-dashboard look.
+
 Every figure is either read from a measurement file or carried here as a named
 constant with its provenance recorded, so the dashboard cannot drift silently
-away from what was measured. That provenance is surfaced in the page itself: each
-section is labelled MEASURED, MODELLED, EXACT, or INDICATIVE.
+away from what was measured. That provenance is a visual primitive on the page
+itself: every section is tagged MEASURED, MODELLED, EXACT, or INDICATIVE.
 
-Uses `string.Template` rather than `str.format` so the CSS can be written with
-plain braces.
+Uses `string.Template` rather than `str.format` so the CSS needs no brace
+escaping.
 """
 
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 from string import Template
 
@@ -42,6 +49,15 @@ FLOOR = TX_BASE_GAS + CALLDATA_GAS
 PRECOMPILE_TOTAL = FLOOR + PRECOMPILE_EXECUTION_GAS
 EVM_TOTAL = FLOOR + EVM_EXECUTION_GAS
 
+LADDER = [
+    ("ECDSA — today", TX_BASE_GAS, "s1", False),
+    ("PQ — floor (free verify)", FLOOR, "s2", False),
+    ("PQ — precompile", PRECOMPILE_TOTAL, "s1", False),
+    ("PQ — in EVM", EVM_TOTAL, "s1", True),
+]
+LADDER_TICKS = [10_000, 30_000, 100_000, 300_000, 1_000_000, 3_000_000]
+LADDER_LO, LADDER_HI = 10_000, 3_000_000
+
 GAS_PATHS = [
     ("ECDSA — today", TX_BASE_GAS, 0, 0),
     ("Post-quantum — precompile", TX_BASE_GAS, CALLDATA_GAS, PRECOMPILE_EXECUTION_GAS),
@@ -58,6 +74,8 @@ SIG_SIZES = [
     ("SLH-DSA 256f", 49_856),
 ]
 
+# s2 (orange) is used consistently across the page as "the cost dimension":
+# calldata segments, signature-size bars, and here the floor threshold.
 OPTIMISATIONS = [
     ("Parallel — one task per signature", 12.4, "16 threads", True),
     ("Parallel — one task per key group", 5.1, "a pessimisation", True),
@@ -68,9 +86,9 @@ OPTIMISATIONS = [
 ]
 
 NIST = [
-    ("Key generation", 120, "byte-exact public and private keys"),
-    ("Signature generation", 144, "byte-exact signatures, both interfaces"),
-    ("Signature verification", 96, "24 accepted, 72 rejected"),
+    ("120", "Key generation", "byte-exact public and private keys"),
+    ("144", "Signature generation", "byte-exact signatures, both interfaces"),
+    ("96", "Signature verification", "24 accepted, 72 rejected"),
 ]
 
 
@@ -94,10 +112,15 @@ def size(n: int) -> str:
     return f"{n / 1024:.1f} KB" if n >= 1024 else f"{n} B"
 
 
+def log_pct(v: float) -> float:
+    lo, hi = math.log10(LADDER_LO), math.log10(LADDER_HI)
+    return (math.log10(max(v, LADDER_LO)) - lo) / (hi - lo) * 100
+
+
 def bar(label: str, value: float, maximum: float, display: str,
         note: str = "", slot: int = 1, dim: bool = False, delay: int = 0) -> str:
     pct = max(value / maximum * 100.0, 0.7) if maximum else 0
-    cls = f"bar s{slot}" + (" dim" if dim else "")
+    cls = f"bar {slot}" + (" dim" if dim else "")
     note_html = f'<span class="note">{note}</span>' if note else ""
     aria = f"{label}: {display}" + (f", {note}" if note else "")
     return f"""
@@ -110,10 +133,10 @@ def bar(label: str, value: float, maximum: float, display: str,
         </div>"""
 
 
-def stacked(label: str, parts: list[tuple[str, int, int]], maximum: int,
+def stacked(label: str, parts: list[tuple[str, int, str]], maximum: int,
             total: str, delay: int = 0) -> str:
     segs = "".join(
-        f'<i class="seg s{slot}" style="--w:{(v / maximum * 100):.3f}%"'
+        f'<i class="seg {slot}" style="--w:{(v / maximum * 100):.3f}%"'
         f' title="{name}: {gas(v)} gas"></i>'
         for name, v, slot in parts if v > 0
     )
@@ -128,15 +151,55 @@ def stacked(label: str, parts: list[tuple[str, int, int]], maximum: int,
         </div>"""
 
 
+def build_ladder() -> str:
+    """The hero log-scale comparison. A linear scale would make the 21,000-gas
+    ECDSA bar invisible next to the 2.3M-gas in-EVM one, so the true dynamic
+    range is only readable on a log axis -- with gridlines and tick labels so
+    the reader can still recover absolute values."""
+    floor_pos = log_pct(FLOOR)
+    rows = "".join(
+        f"""
+        <div class="lrow" tabindex="0" role="listitem"
+             aria-label="{label}: {gas(v):} gas{' — not recommended, shown for comparison' if dim else ''}">
+          <div class="lrl">{label}</div>
+          <div class="ltrack">
+            <div class="lbar {slot}{' dim' if dim else ''}" style="--w:{log_pct(v):.3f}%;--d:{i * 110}ms"></div>
+            <span class="lval" style="--w:{log_pct(v):.3f}%">{gas(v)}</span>
+          </div>
+        </div>"""
+        for i, (label, v, slot, dim) in enumerate(LADDER)
+    )
+    ticks = "".join(
+        f'<div class="ltick" style="left:{log_pct(t):.3f}%"><span>{gas(t)}</span></div>'
+        for t in LADDER_TICKS
+    )
+    return f"""
+      <div class="ladder">
+        <div class="ladder-field">
+          {rows}
+          <div class="lfloor" style="left:{floor_pos:.3f}%">
+            <span class="lfloor-tag">FLOOR — {FLOOR:,} GAS, NEVER GOES AWAY</span>
+          </div>
+        </div>
+        <div class="laxis">{ticks}</div>
+      </div>"""
+
+
 def build() -> str:
     metrics = load_metrics()
+    fig = _counter()
+
+    ladder_html = build_ladder()
 
     gas_max = max(b + c + e for _, b, c, e in GAS_PATHS)
     gas_rows = "".join(
-        stacked(n, [("Base", b, 1), ("Calldata", c, 2), ("Execution", e, 3)],
+        stacked(n, [("Base", b, "s1"), ("Calldata", c, "s2"), ("Execution", e, "s3")],
                 gas_max, gas(b + c + e), i * 90)
         for i, (n, b, c, e) in enumerate(GAS_PATHS)
     )
+
+    hashing_pct = SHA256_PRECOMPILE_NOMINAL / EVM_GAS_PER_HASH_CALL * 100
+    overhead_pct = 100 - hashing_pct
 
     cap = [
         ("ECDSA — today", BLOCK_GAS_LIMIT // TX_BASE_GAS),
@@ -167,7 +230,7 @@ def build() -> str:
     nist_rows = "".join(
         f'<div class="nist"><span class="nn">{c}</span>'
         f'<span class="nl">{k}</span><span class="nd">{d}</span></div>'
-        for k, c, d in NIST
+        for c, k, d in NIST
     )
 
     latency = ""
@@ -186,10 +249,7 @@ def build() -> str:
             )
             latency = f"""
     <section id="latency">
-      <div class="shead">
-        <h2>Native verification latency</h2>
-        <span class="chip ind">Indicative</span>
-      </div>
+      {section_head(next(fig), "Native verification latency", [("ind", "Indicative")])}
       <p class="lede">Post-quantum verification lands in the same order of magnitude as
       ECDSA recovery. This is the axis that <em>is not</em> the problem — and it is the
       one most work optimises.</p>
@@ -210,18 +270,42 @@ def build() -> str:
     )
 
     return Template(TEMPLATE).substitute(
-        gas_rows=gas_rows, cap_rows=cap_rows, sig_rows=sig_rows,
-        opt_rows=opt_rows, nist_rows=nist_rows, latency=latency, table=table,
+        ladder=ladder_html,
+        fig_gas=section_head(next(fig), "Gas per transfer", [("meas", "Measured"), ("model", "Precompile modelled")]),
+        gas_rows=gas_rows,
+        fig_overhead=section_head(next(fig), "Where the gas goes", [("meas", "Measured")]),
+        hashing_pct=f"{hashing_pct:.0f}", overhead_pct=f"{overhead_pct:.0f}",
+        fig_capacity=section_head(next(fig), "Block capacity", [("derived", "Derived")]),
+        cap_rows=cap_rows,
+        fig_size=section_head(next(fig), "Signature size", [("exact", "Exact")]),
+        sig_rows=sig_rows,
+        latency=latency,
+        fig_opt=section_head(next(fig), "Optimisation results", [("meas", "Measured")]),
+        opt_rows=opt_rows,
+        fig_correctness=section_head(next(fig), "Correctness", [("meas", "NIST ACVP vectors")]),
+        nist_rows=nist_rows,
+        table=table,
         floor=f"{FLOOR:,}", floor_mult=FLOOR // TX_BASE_GAS,
         floor_cap=f"{BLOCK_GAS_LIMIT // FLOOR:,}",
-        evm_total=f"{EVM_TOTAL:,}", pre_total=f"{PRECOMPILE_TOTAL:,}",
-        evm_mult=EVM_TOTAL // TX_BASE_GAS, pre_mult=PRECOMPILE_TOTAL // TX_BASE_GAS,
         ecdsa_cap=f"{BLOCK_GAS_LIMIT // TX_BASE_GAS:,}",
         speedup=f"{EVM_TOTAL / PRECOMPILE_TOTAL:.1f}",
-        calldata_share=round(100 * CALLDATA_GAS / PRECOMPILE_TOTAL),
         per_hash=EVM_GAS_PER_HASH_CALL, nominal=SHA256_PRECOMPILE_NOMINAL,
-        overhead=round(100 * (1 - SHA256_PRECOMPILE_NOMINAL / EVM_GAS_PER_HASH_CALL)),
     )
+
+
+def _counter():
+    n = 0
+    while True:
+        n += 1
+        yield n
+
+
+def section_head(fig_no: int, title: str, chips: list[tuple[str, str]]) -> str:
+    chip_html = "".join(f'<span class="tag {cls}">{label}</span>' for cls, label in chips)
+    return f"""<div class="fig-head">
+    <div class="fig-meta"><span class="fig-no">FIG. {fig_no:02d}</span>{chip_html}</div>
+    <h2>{title}</h2>
+  </div>"""
 
 
 TEMPLATE = r"""<!doctype html>
@@ -234,239 +318,338 @@ TEMPLATE = r"""<!doctype html>
 <style>
   :root {
     color-scheme: light;
-    /* Neutrals carry a slight blue bias toward the data accent, so the greys
-       read as chosen rather than inherited. */
-    --page:      #fbfbfd;
-    --surface:   #ffffff;
-    --raised:    #f4f6f9;
-    --ink:       #101419;
-    --ink-2:     #525a66;
-    --ink-3:     #7d8694;
-    --rule:      #e4e7ec;
-    --rule-2:    #eef0f4;
-    --accent:    #2a78d6;
-    /* Data slots — validated for CVD separation in both modes. */
+    --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, "Times New Roman", serif;
+    --font-body: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, "Liberation Mono", monospace;
+
+    /* Neutrals carry a slight cool/blue bias toward the accent, so they read
+       as chosen rather than inherited. */
+    --page:    #f5f6fa;
+    --surface: #ffffff;
+    --raised:  #eef0f6;
+    --ink:     #0e1116;
+    --ink-2:   #4d5561;
+    --ink-3:   #7c8492;
+    --rule:    #dfe2e9;
+    --rule-2:  #ebedf2;
+    --dot:     rgba(20,30,50,.055);
+    --accent:  #2a78d6;
+    --glow:    rgba(42,120,214,.28);
+
+    /* Data slots — validated for CVD separation in both modes. s2 (orange) is
+       used consistently as "the cost dimension": calldata, signature-size
+       overshoot, and the floor threshold. */
     --s1: #2a78d6;
     --s2: #eb6834;
     --s3: #1baf7a;
     --ok:   #0ca30c;
     --warn: #b07200;
     --crit: #d03b3b;
-    --shadow: 0 1px 2px rgba(16,20,25,.04), 0 8px 24px -12px rgba(16,20,25,.12);
+    --shadow: 0 1px 2px rgba(14,17,22,.04), 0 10px 28px -14px rgba(14,17,22,.16);
   }
   @media (prefers-color-scheme: dark) {
     :root:where(:not([data-theme="light"])) {
       color-scheme: dark;
-      --page:    #0e1117;
-      --surface: #161a22;
-      --raised:  #1c212b;
-      --ink:     #f2f4f8;
-      --ink-2:   #a8b2c1;
-      --ink-3:   #7d8694;
-      --rule:    #242a35;
-      --rule-2:  #1d222c;
-      --accent:  #3987e5;
-      --s1: #3987e5;
-      --s2: #d95926;
-      --s3: #199e70;
-      --ok:   #0ca30c;
+      --page:    #0a0c11;
+      --surface: #12151c;
+      --raised:  #181c25;
+      --ink:     #f1f3f7;
+      --ink-2:   #9aa3b2;
+      --ink-3:   #6d7684;
+      --rule:    #232833;
+      --rule-2:  #1a1e27;
+      --dot:     rgba(160,180,220,.05);
+      --accent:  #4c93ee;
+      --glow:    rgba(76,147,238,.35);
+      --s1: #4c93ee;
+      --s2: #e2703a;
+      --s3: #2bbd82;
+      --ok:   #1fc21f;
       --warn: #fab219;
-      --crit: #e05a5a;
-      --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px -12px rgba(0,0,0,.6);
+      --crit: #ef6a6a;
+      --shadow: 0 1px 2px rgba(0,0,0,.5), 0 10px 28px -14px rgba(0,0,0,.7);
     }
   }
   :root[data-theme="dark"] {
     color-scheme: dark;
-    --page:    #0e1117;
-    --surface: #161a22;
-    --raised:  #1c212b;
-    --ink:     #f2f4f8;
-    --ink-2:   #a8b2c1;
-    --ink-3:   #7d8694;
-    --rule:    #242a35;
-    --rule-2:  #1d222c;
-    --accent:  #3987e5;
-    --s1: #3987e5;
-    --s2: #d95926;
-    --s3: #199e70;
-    --ok:   #0ca30c;
-    --warn: #fab219;
-    --crit: #e05a5a;
-    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px -12px rgba(0,0,0,.6);
+    --page: #0a0c11; --surface: #12151c; --raised: #181c25;
+    --ink: #f1f3f7; --ink-2: #9aa3b2; --ink-3: #6d7684;
+    --rule: #232833; --rule-2: #1a1e27; --dot: rgba(160,180,220,.05);
+    --accent: #4c93ee; --glow: rgba(76,147,238,.35);
+    --s1: #4c93ee; --s2: #e2703a; --s3: #2bbd82;
+    --ok: #1fc21f; --warn: #fab219; --crit: #ef6a6a;
+    --shadow: 0 1px 2px rgba(0,0,0,.5), 0 10px 28px -14px rgba(0,0,0,.7);
   }
 
   *, *::before, *::after { box-sizing: border-box; }
-
   html { -webkit-text-size-adjust: 100%; }
   body {
     margin: 0;
-    background: var(--page);
+    background:
+      radial-gradient(var(--dot) 1px, transparent 1.2px) 0 0 / 22px 22px,
+      var(--page);
     color: var(--ink);
-    font: 15px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    font: 15px/1.6 var(--font-body);
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
   }
-  .wrap { max-width: 62rem; margin: 0 auto; padding: 0 1.5rem 6rem; }
-  .prose { max-width: 40rem; }
+  .wrap { max-width: 63rem; margin: 0 auto; padding: 0 1.5rem 6rem; }
+  .prose { max-width: 39rem; }
 
-  /* --- Mono is the instrument voice: every number and label wears it. ----- */
-  .mono, .rv, .nn, td.n, th.n, .kpi-v, .eyebrow, .chip, code, pre {
-    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  h1, h2, .figure-cap-title { font-family: var(--font-display); }
+
+  /* Mono is the instrument voice: every number, tick, and tag wears it. */
+  .mono, .rv, .lval, .nn, td.n, th.n, .kpi-v, .eyebrow, .tag, .fig-no,
+  .bezel, .ltick, code, pre {
+    font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
   }
 
   .eyebrow {
-    font-size: .6875rem; letter-spacing: .13em; text-transform: uppercase;
+    font-size: .6875rem; letter-spacing: .14em; text-transform: uppercase;
     color: var(--ink-3); font-weight: 500;
   }
+  .eyebrow.accent { color: var(--accent); font-weight: 600; }
 
-  /* --- Masthead ---------------------------------------------------------- */
-  header { padding: 3.5rem 0 0; }
-  .brand { display: flex; align-items: baseline; gap: .75rem; flex-wrap: wrap; }
+  /* --- Bezel: a fixed instrument nameplate, dark in both themes ---------- */
+  .bezel {
+    background: #05070b; color: #cfd6e0;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: .55rem 1.25rem; font-size: .6875rem; letter-spacing: .1em;
+    text-transform: uppercase; gap: 1rem;
+  }
+  .bezel-l { display: flex; align-items: center; gap: .55rem; min-width: 0; }
+  .bezel-r { color: #7c8798; white-space: nowrap; }
+  @media (max-width: 34rem) { .bezel-r { display: none; } }
+  .led {
+    width: 7px; height: 7px; border-radius: 50%; flex: none;
+    background: var(--ok); box-shadow: 0 0 6px 1.5px var(--ok);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .led { animation: pulse 2.6s ease-in-out infinite; }
+  }
+  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+
+  /* --- Masthead ------------------------------------------------------------ */
+  header { padding: 3rem 0 0; }
+  .brand { display: flex; align-items: baseline; gap: .8rem; flex-wrap: wrap; }
   h1 {
-    font-size: clamp(1.75rem, 4vw, 2.25rem); font-weight: 640;
-    letter-spacing: -.025em; margin: 0; text-wrap: balance;
+    font-weight: 700; font-size: clamp(1.9rem, 4.4vw, 2.5rem);
+    letter-spacing: -.01em; margin: 0; text-wrap: balance;
   }
   .tagline {
-    margin: .6rem 0 0; color: var(--ink-2); font-size: 1.0625rem;
-    max-width: 34rem; text-wrap: balance;
+    margin: .65rem 0 0; color: var(--ink-2); font-size: 1.0625rem;
+    max-width: 32rem; text-wrap: balance;
   }
   .masthead-rule { height: 1px; background: var(--rule); margin: 2rem 0 0; }
 
-  /* --- Thesis ------------------------------------------------------------ */
-  .thesis { padding: 2.75rem 0 0; display: grid; gap: 2rem; }
-  @media (min-width: 54rem) { .thesis { grid-template-columns: 1fr 15rem; align-items: start; } }
+  /* --- Thesis -------------------------------------------------------------- */
+  .thesis { padding: 2.75rem 0 0; display: grid; gap: 2.25rem; }
+  @media (min-width: 54rem) { .thesis { grid-template-columns: 1fr 15.5rem; align-items: start; } }
   .thesis h2 {
-    font-size: clamp(1.25rem, 2.6vw, 1.5rem); font-weight: 600; letter-spacing: -.02em;
-    line-height: 1.35; margin: .55rem 0 .9rem; text-wrap: balance;
+    font-weight: 400; font-size: clamp(1.4rem, 2.8vw, 1.75rem); letter-spacing: -.01em;
+    line-height: 1.35; margin: .6rem 0 1rem; text-wrap: balance;
   }
+  .thesis h2 em { font-style: italic; color: var(--ink-2); }
   .thesis p { color: var(--ink-2); margin: 0 0 .8rem; }
   .thesis b { color: var(--ink); font-weight: 600; }
 
   .figure-card {
     background: var(--surface); border: 1px solid var(--rule);
-    border-radius: 14px; padding: 1.25rem 1.35rem; box-shadow: var(--shadow);
+    border-radius: 6px; padding: 1.4rem 1.4rem 1.3rem; box-shadow: var(--shadow);
   }
+  .rc { position: absolute; width: 11px; height: 11px; pointer-events: none; }
+  .rc.tl { top: -1px; left: -1px; border-top: 2px solid var(--accent); border-left: 2px solid var(--accent); }
+  .rc.tr { top: -1px; right: -1px; border-top: 2px solid var(--accent); border-right: 2px solid var(--accent); }
+  .rc.bl { bottom: -1px; left: -1px; border-bottom: 2px solid var(--accent); border-left: 2px solid var(--accent); }
+  .rc.br { bottom: -1px; right: -1px; border-bottom: 2px solid var(--accent); border-right: 2px solid var(--accent); }
   .figure-num {
-    font-size: 3.25rem; line-height: .95; font-weight: 660; letter-spacing: -.045em;
+    font-size: 3.4rem; line-height: .95; font-weight: 600; letter-spacing: -.03em;
     color: var(--crit); font-variant-numeric: tabular-nums;
+    text-shadow: 0 0 26px color-mix(in srgb, var(--crit) 30%, transparent);
   }
-  .figure-cap { color: var(--ink-2); font-size: .8125rem; margin-top: .55rem; }
+  .figure-cap { color: var(--ink-2); font-size: .8125rem; margin-top: .6rem; line-height: 1.55; }
 
-  /* --- KPI strip --------------------------------------------------------- */
+  /* --- Hero ladder: the log-scale gas comparison -------------------------- */
+  .ladder {
+    margin-top: 2.5rem; background: var(--surface); border: 1px solid var(--rule);
+    border-radius: 6px; padding: 1.5rem 1.5rem 1.1rem; box-shadow: var(--shadow);
+  }
+  .ladder-field { position: relative; display: flex; flex-direction: column; gap: 1.15rem; padding-top: 1.6rem; }
+  .lrow { display: grid; grid-template-columns: minmax(0,11.5rem) 1fr; gap: 1rem; align-items: center; }
+  @media (max-width: 34rem) { .lrow { grid-template-columns: 1fr; gap: .25rem; } }
+  .lrl { font-size: .8125rem; color: var(--ink-2); }
+  .ltrack { position: relative; height: 20px; background-image: repeating-linear-gradient(
+      to right, var(--rule) 0, var(--rule) 1px, transparent 1px, transparent 25%);
+  }
+  .lbar {
+    position: absolute; left: 0; top: 3px; height: 14px; width: var(--w);
+    background: linear-gradient(to right, var(--s1), color-mix(in srgb, var(--s1) 78%, white 0%));
+    border-radius: 3px; min-width: 3px;
+  }
+  .lbar.s2 { background: linear-gradient(to right, var(--s2), color-mix(in srgb, var(--s2) 80%, white 0%)); }
+  .lbar.dim { background: var(--ink-3); opacity: .55; }
+  .lval {
+    position: absolute; top: 50%; left: var(--w); transform: translate(.6rem, -50%);
+    font-size: .8125rem; font-weight: 600; white-space: nowrap;
+  }
+  .lfloor {
+    position: absolute; top: 0; bottom: -.2rem; width: 0;
+    border-left: 1.5px dashed var(--s2);
+  }
+  .lfloor-tag {
+    position: absolute; top: -1.55rem; left: 0; transform: translateX(-50%);
+    font-family: var(--font-mono); font-size: .625rem; letter-spacing: .06em;
+    color: var(--s2); font-weight: 600; white-space: nowrap;
+  }
+  .laxis { position: relative; height: 1.1rem; margin-top: .6rem; border-top: 1px solid var(--rule); }
+  .ltick { position: absolute; top: 0; transform: translateX(-50%); padding-top: .3rem; }
+  .ltick span { font-size: .625rem; color: var(--ink-3); }
+  .ltick::before {
+    content: ""; position: absolute; top: -1px; left: 50%; width: 1px; height: 5px;
+    background: var(--ink-3); transform: translateX(-50%);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .lbar, .bar, .stack {
+      animation: grow .75s cubic-bezier(.22,.7,.3,1) both; animation-delay: var(--d, 0ms);
+      transform-origin: left center;
+    }
+    @keyframes grow { from { transform: scaleX(0); } to { transform: none; } }
+  }
+
+  /* --- KPI strip ----------------------------------------------------------- */
   .kpis {
     display: grid; gap: 1px; background: var(--rule);
-    border: 1px solid var(--rule); border-radius: 14px; overflow: hidden;
-    margin: 2.5rem 0 0;
+    border: 1px solid var(--rule); border-radius: 6px; overflow: hidden;
+    margin: 2.25rem 0 0;
   }
   @media (min-width: 40rem) { .kpis { grid-template-columns: repeat(3, 1fr); } }
-  .kpi { background: var(--surface); padding: 1.15rem 1.25rem; }
-  .kpi-v { font-size: 1.65rem; font-weight: 620; letter-spacing: -.03em; display: block; }
-  .kpi-l { color: var(--ink); font-size: .875rem; font-weight: 550; margin-top: .3rem; }
-  .kpi-d { color: var(--ink-3); font-size: .8125rem; margin-top: .15rem; }
+  .kpi { background: var(--surface); padding: 1.1rem 1.25rem; }
+  .kpi-v { font-size: 1.6rem; font-weight: 600; letter-spacing: -.02em; display: block; }
+  .kpi-l { color: var(--ink); font-size: .875rem; font-weight: 600; margin-top: .35rem; font-family: var(--font-body); }
+  .kpi-d { color: var(--ink-3); font-size: .8125rem; margin-top: .15rem; font-family: var(--font-body); }
 
-  /* --- Sections ---------------------------------------------------------- */
+  /* --- Sections -------------------------------------------------------------- */
   section { padding: 3.25rem 0 0; }
-  .shead {
-    display: flex; align-items: center; gap: .7rem; flex-wrap: wrap;
-    padding-bottom: .1rem;
-  }
-  h2 { font-size: 1.0625rem; font-weight: 600; letter-spacing: -.01em; margin: 0; }
-  .lede { color: var(--ink-2); margin: .5rem 0 1.15rem; max-width: 42rem; }
+  .fig-meta { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; margin-bottom: .5rem; }
+  .fig-no { font-size: .6875rem; letter-spacing: .1em; color: var(--ink-3); }
+  h2 { font-weight: 400; font-size: 1.375rem; letter-spacing: -.005em; margin: 0; }
+  .lede { color: var(--ink-2); margin: .6rem 0 1.15rem; max-width: 42rem; font-family: var(--font-body); }
   .lede em { font-style: normal; color: var(--ink); font-weight: 600; }
 
-  /* Provenance chips encode how much each number can be trusted. */
-  .chip {
-    font-size: .625rem; letter-spacing: .1em; text-transform: uppercase;
-    padding: .2rem .5rem .18rem; border-radius: 999px; font-weight: 600;
-    border: 1px solid currentColor; white-space: nowrap;
+  /* Provenance tags: bracketed instrument labels, not SaaS pill badges. */
+  .tag {
+    font-size: .625rem; letter-spacing: .09em; text-transform: uppercase;
+    padding: .18rem .4rem; border-radius: 3px; font-weight: 600; white-space: nowrap;
+    border: 1px solid currentColor;
   }
-  .chip::before { content: "● "; font-size: .7em; vertical-align: .1em; }
-  .chip.meas { color: var(--ok); }
-  .chip.model { color: var(--warn); }
-  .chip.exact { color: var(--accent); }
-  .chip.ind { color: var(--ink-3); }
-  .chip.derived { color: var(--ink-3); }
+  .tag.meas   { color: var(--ok); }
+  .tag.model  { color: var(--warn); }
+  .tag.exact  { color: var(--accent); }
+  .tag.ind    { color: var(--ink-3); }
+  .tag.derived{ color: var(--ink-3); }
 
-  /* --- Charts ------------------------------------------------------------ */
+  /* --- Charts ---------------------------------------------------------------- */
   .chart {
-    background: var(--surface); border: 1px solid var(--rule); border-radius: 14px;
-    padding: 1.2rem 1.35rem; display: flex; flex-direction: column; gap: .75rem;
+    background: var(--surface); border: 1px solid var(--rule); border-radius: 6px;
+    padding: 1.25rem 1.4rem; display: flex; flex-direction: column; gap: .8rem;
     box-shadow: var(--shadow);
   }
   .row { display: grid; grid-template-columns: minmax(0, 12rem) 1fr; gap: 1rem; align-items: center; }
   @media (max-width: 34rem) { .row { grid-template-columns: 1fr; gap: .3rem; } }
-  .row:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 8px; }
-  .rl { color: var(--ink-2); font-size: .875rem; min-width: 0; }
-  .track { display: flex; align-items: center; gap: .75rem; min-width: 0; }
-  .bar, .stack { height: 13px; border-radius: 4px; flex: none; }
-  .bar { width: var(--w); }
-  .bar.dim { opacity: .55; }
-  .stack { display: flex; width: 100%; }
-  .seg { height: 100%; min-width: 2px; width: var(--w); display: block; border-radius: 4px; }
-  /* 2px surface gap between stacked segments. */
+  .row:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 4px; }
+  .rl { color: var(--ink-2); font-size: .875rem; min-width: 0; font-family: var(--font-body); }
+  .track {
+    display: flex; align-items: center; gap: .75rem; min-width: 0; height: 13px;
+    background-image: repeating-linear-gradient(
+      to right, var(--rule) 0, var(--rule) 1px, transparent 1px, transparent 25%);
+  }
+  .bar, .stack { height: 13px; border-radius: 3px; flex: none; }
+  .bar { width: var(--w); background: var(--s1); }
+  .bar.2 { background: var(--s2); }
+  .bar.dim { opacity: .5; background: var(--ink-3); }
+  .stack { display: flex; width: 100%; background: transparent; }
+  .seg { height: 100%; min-width: 2px; width: var(--w); display: block; border-radius: 3px; }
   .seg + .seg { margin-left: 2px; }
   .s1 { background: var(--s1); }
   .s2 { background: var(--s2); }
   .s3 { background: var(--s3); }
-  .rv { font-size: .8125rem; white-space: nowrap; font-weight: 550; }
+  .rv { font-size: .8125rem; white-space: nowrap; font-weight: 600; }
   .note { color: var(--ink-3); margin-left: .5rem; font-weight: 400; }
 
-  @media (prefers-reduced-motion: no-preference) {
-    .bar, .stack { animation: grow .7s cubic-bezier(.22,.7,.3,1) both; animation-delay: var(--d, 0ms); }
-    @keyframes grow { from { transform: scaleX(0); } to { transform: none; } }
-    .bar, .stack { transform-origin: left center; }
-  }
-
-  .legend { display: flex; gap: 1.15rem; flex-wrap: wrap; margin: .95rem 0 0; padding: 0; list-style: none; }
+  .legend { display: flex; gap: 1.15rem; flex-wrap: wrap; margin: .95rem 0 0; padding: 0; list-style: none; font-family: var(--font-body); }
   .legend li { display: flex; align-items: center; gap: .45rem; font-size: .8125rem; color: var(--ink-2); }
-  .sw { width: 11px; height: 11px; border-radius: 3px; flex: none; }
+  .sw { width: 10px; height: 10px; border-radius: 2px; flex: none; }
+
+  /* --- Overhead proportion --------------------------------------------------- */
+  .prop { background: var(--surface); border: 1px solid var(--rule); border-radius: 6px;
+          padding: 1.25rem 1.4rem; box-shadow: var(--shadow); }
+  .prop-bar { display: flex; height: 26px; border-radius: 4px; overflow: hidden;
+              background-image: repeating-linear-gradient(
+                to right, var(--rule) 0, var(--rule) 1px, transparent 1px, transparent 10%); }
+  .prop-seg { height: 100%; }
+  .prop-seg + .prop-seg { margin-left: 2px; }
+  .prop-seg.hash { background: var(--s3); }
+  .prop-seg.over { background: var(--ink-3); }
+  .prop-keys { display: flex; flex-wrap: wrap; gap: 1.6rem; margin-top: .9rem; font-family: var(--font-body); }
+  .prop-key { display: flex; flex-direction: column; gap: .15rem; }
+  .prop-key .pk-v { font-family: var(--font-mono); font-size: 1.05rem; font-weight: 600; }
+  .prop-key.hash .pk-v { color: var(--s3); }
+  .prop-key.over .pk-v { color: var(--ink-2); }
+  .prop-key .pk-l { font-size: .8125rem; color: var(--ink-2); }
 
   .cav {
     font-size: .8438rem; color: var(--ink-2); border-left: 2px solid var(--rule);
-    padding-left: .95rem; margin: 1.1rem 0 0; max-width: 42rem;
+    padding-left: .95rem; margin: 1.1rem 0 0; max-width: 42rem; font-family: var(--font-body);
   }
   .cav b { color: var(--ink); font-weight: 600; }
-  code { font-size: .9em; background: var(--raised); padding: .1em .35em; border-radius: 4px; }
+  code { font-size: .9em; background: var(--raised); padding: .1em .35em; border-radius: 3px; font-family: var(--font-mono); }
 
-  /* --- Correctness ------------------------------------------------------- */
+  /* --- Correctness ------------------------------------------------------------ */
   .nist-grid { display: grid; gap: 1px; background: var(--rule); border: 1px solid var(--rule);
-               border-radius: 14px; overflow: hidden; }
+               border-radius: 6px; overflow: hidden; }
   @media (min-width: 44rem) { .nist-grid { grid-template-columns: repeat(3, 1fr); } }
   .nist { background: var(--surface); padding: 1.1rem 1.25rem; display: flex; flex-direction: column; gap: .1rem; }
-  .nn { font-size: 1.5rem; font-weight: 620; letter-spacing: -.03em; color: var(--ok); }
-  .nl { font-size: .875rem; font-weight: 550; }
-  .nd { font-size: .8125rem; color: var(--ink-3); }
+  .nn { font-size: 1.5rem; font-weight: 600; letter-spacing: -.02em; color: var(--ok); }
+  .nl { font-size: .875rem; font-weight: 600; font-family: var(--font-body); }
+  .nd { font-size: .8125rem; color: var(--ink-3); font-family: var(--font-body); }
 
-  /* --- Table ------------------------------------------------------------- */
-  .scroll { overflow-x: auto; border: 1px solid var(--rule); border-radius: 14px; background: var(--surface); }
-  table { border-collapse: collapse; width: 100%; font-size: .8125rem; min-width: 40rem; }
+  /* --- Table ------------------------------------------------------------------ */
+  .scroll { overflow-x: auto; border: 1px solid var(--rule); border-radius: 6px; background: var(--surface); }
+  table { border-collapse: collapse; width: 100%; font-size: .8125rem; min-width: 40rem; font-family: var(--font-body); }
   th, td { text-align: left; padding: .65rem .9rem; border-bottom: 1px solid var(--rule-2); }
-  thead th { color: var(--ink-3); font-weight: 500; font-size: .75rem;
-             letter-spacing: .05em; text-transform: uppercase; }
+  thead th { color: var(--ink-3); font-weight: 600; font-size: .75rem;
+             letter-spacing: .05em; text-transform: uppercase; font-family: var(--font-mono); }
   tbody tr:last-child td { border-bottom: 0; }
-  td.n, th.n { text-align: right; }
+  td.n, th.n { text-align: right; font-family: var(--font-mono); }
 
-  details { margin-top: 1.1rem; }
+  details { margin-top: 1.1rem; font-family: var(--font-body); }
   summary { cursor: pointer; color: var(--ink-2); font-size: .875rem; padding: .3rem 0; }
   summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
-  pre { background: var(--raised); border: 1px solid var(--rule); border-radius: 10px;
+  pre { background: var(--raised); border: 1px solid var(--rule); border-radius: 5px;
         padding: .9rem 1rem; overflow-x: auto; font-size: .8125rem; line-height: 1.7; margin: .7rem 0 0; }
   pre code { background: none; padding: 0; }
 
   footer { margin-top: 4rem; padding-top: 1.5rem; border-top: 1px solid var(--rule);
-           color: var(--ink-3); font-size: .8125rem; max-width: 44rem; }
+           color: var(--ink-3); font-size: .8125rem; max-width: 44rem; font-family: var(--font-body); }
   footer b { color: var(--ink-2); font-weight: 600; }
   a { color: var(--accent); text-underline-offset: 2px; }
 </style>
 </head>
 <body>
+
+<div class="bezel">
+  <div class="bezel-l"><span class="led"></span><span>KYVANTA — FIPS 205 RESEARCH BUILD</span></div>
+  <span class="bezel-r">MEASURED, NOT ESTIMATED</span>
+</div>
+
 <div class="wrap">
 
 <header>
   <div class="brand">
     <h1>Kyvanta</h1>
-    <span class="eyebrow">FIPS&nbsp;205 · SLH-DSA · Ethereum</span>
+    <span class="eyebrow">SLH-DSA · Ethereum</span>
   </div>
   <p class="tagline">What post-quantum signatures would actually cost Ethereum —
   measured, not estimated.</p>
@@ -475,9 +658,8 @@ TEMPLATE = r"""<!doctype html>
 
 <div class="thesis">
   <div class="prose">
-    <span class="eyebrow">The finding</span>
-    <h2>The obstacle is bandwidth, not computation — and it is not the one most
-    work optimises for.</h2>
+    <span class="eyebrow accent">The finding</span>
+    <h2>The obstacle is bandwidth, not computation<br><em>— and it is not the one most work optimises for.</em></h2>
     <p>Verification is a solved problem. A native precompile brings SLH-DSA
     verification to roughly 106,000 gas of execution, the same order as precompiles
     Ethereum already ships.</p>
@@ -489,13 +671,16 @@ TEMPLATE = r"""<!doctype html>
     <p>Reducing that needs a smaller signature or somewhere else to put it — <b>not a
     faster verifier</b>.</p>
   </div>
-  <div class="figure-card">
+  <div class="figure-card" style="position:relative">
+    <i class="rc tl"></i><i class="rc tr"></i><i class="rc bl"></i><i class="rc br"></i>
     <div class="figure-num">$floor_mult×</div>
     <div class="figure-cap">The floor. Cost of a post-quantum transfer with
     verification priced at zero — $floor gas, capping a 30M-gas block at
     <b>$floor_cap transactions</b> against today's $ecdsa_cap.</div>
   </div>
 </div>
+
+$ladder
 
 <div class="kpis">
   <div class="kpi">
@@ -516,11 +701,7 @@ TEMPLATE = r"""<!doctype html>
 </div>
 
 <section id="gas">
-  <div class="shead">
-    <h2>Gas per transfer</h2>
-    <span class="chip meas">Measured</span>
-    <span class="chip model">Precompile modelled</span>
-  </div>
+  $fig_gas
   <p class="lede">A native precompile is worth <em>$speedup×</em> against an in-EVM
   implementation — and leaves the calldata charge entirely untouched.</p>
   <div class="chart" role="list">$gas_rows</div>
@@ -538,32 +719,33 @@ TEMPLATE = r"""<!doctype html>
 </section>
 
 <section id="overhead">
-  <div class="shead">
-    <h2>In-EVM verification is $overhead% overhead</h2>
-    <span class="chip meas">Measured</span>
-  </div>
+  $fig_overhead
   <p class="lede">A hash call inside the Solidity verifier costs <em>$per_hash gas</em>
-  against a nominal <em>$nominal</em> for the SHA-256 precompile at that input size. The
-  difference is memory writes, <code>staticcall</code> framing, and loop control — not
-  hashing. This is why a precompile is worth so much, and a caution against reading
-  in-EVM benchmarks of any scheme as a statement about that scheme's cost.</p>
+  against a nominal <em>$nominal</em> for the SHA-256 precompile at that input size.</p>
+  <div class="prop">
+    <div class="prop-bar">
+      <div class="prop-seg hash" style="width:$hashing_pct%"></div>
+      <div class="prop-seg over" style="width:$overhead_pct%"></div>
+    </div>
+    <div class="prop-keys">
+      <div class="prop-key hash"><span class="pk-v">$hashing_pct%</span><span class="pk-l">actual SHA-256 work</span></div>
+      <div class="prop-key over"><span class="pk-v">$overhead_pct%</span><span class="pk-l">EVM overhead — memory, <code>staticcall</code> framing, loop control</span></div>
+    </div>
+  </div>
+  <p class="cav">This is why a precompile is worth so much, and a caution against
+  reading in-EVM benchmarks of any cryptographic scheme as a statement about that
+  scheme's true cost.</p>
 </section>
 
 <section id="capacity">
-  <div class="shead">
-    <h2>Block capacity</h2>
-    <span class="chip derived">Derived</span>
-  </div>
+  $fig_capacity
   <p class="lede">Transactions per 30M-gas block, and the throughput that implies at
   12-second slots.</p>
   <div class="chart" role="list">$cap_rows</div>
 </section>
 
 <section id="size">
-  <div class="shead">
-    <h2>Signature size</h2>
-    <span class="chip exact">Exact</span>
-  </div>
+  $fig_size
   <p class="lede">Machine-independent and identical everywhere. This is the number
   that drives every other figure on this page.</p>
   <div class="chart" role="list">$sig_rows</div>
@@ -575,10 +757,7 @@ TEMPLATE = r"""<!doctype html>
 </section>
 $latency
 <section id="optimisation">
-  <div class="shead">
-    <h2>Optimisation results</h2>
-    <span class="chip meas">Measured</span>
-  </div>
+  $fig_opt
   <p class="lede">Including the three that do not work. For a migration proposal the
   negative results matter <em>more</em> than the wins.</p>
   <div class="chart" role="list">$opt_rows</div>
@@ -590,10 +769,7 @@ $latency
 </section>
 
 <section id="correctness">
-  <div class="shead">
-    <h2>Correctness</h2>
-    <span class="chip meas">NIST ACVP vectors</span>
-  </div>
+  $fig_correctness
   <p class="lede">Validated against NIST's official vectors for FIPS 205 across all
   twelve parameter sets, both signature interfaces, and both deterministic and hedged
   signing — not against itself.</p>
@@ -606,7 +782,7 @@ $latency
 </section>
 
 <section id="data">
-  <div class="shead"><h2>The numbers</h2></div>
+  <div class="fig-head"><div class="fig-meta"><span class="fig-no">APPENDIX</span></div><h2>The numbers</h2></div>
   <div class="scroll">
     <table>
       <thead><tr>

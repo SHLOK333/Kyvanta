@@ -8,239 +8,338 @@
 <style>
   :root {
     color-scheme: light;
-    /* Neutrals carry a slight blue bias toward the data accent, so the greys
-       read as chosen rather than inherited. */
-    --page:      #fbfbfd;
-    --surface:   #ffffff;
-    --raised:    #f4f6f9;
-    --ink:       #101419;
-    --ink-2:     #525a66;
-    --ink-3:     #7d8694;
-    --rule:      #e4e7ec;
-    --rule-2:    #eef0f4;
-    --accent:    #2a78d6;
-    /* Data slots — validated for CVD separation in both modes. */
+    --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, "Times New Roman", serif;
+    --font-body: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, "Liberation Mono", monospace;
+
+    /* Neutrals carry a slight cool/blue bias toward the accent, so they read
+       as chosen rather than inherited. */
+    --page:    #f5f6fa;
+    --surface: #ffffff;
+    --raised:  #eef0f6;
+    --ink:     #0e1116;
+    --ink-2:   #4d5561;
+    --ink-3:   #7c8492;
+    --rule:    #dfe2e9;
+    --rule-2:  #ebedf2;
+    --dot:     rgba(20,30,50,.055);
+    --accent:  #2a78d6;
+    --glow:    rgba(42,120,214,.28);
+
+    /* Data slots — validated for CVD separation in both modes. s2 (orange) is
+       used consistently as "the cost dimension": calldata, signature-size
+       overshoot, and the floor threshold. */
     --s1: #2a78d6;
     --s2: #eb6834;
     --s3: #1baf7a;
     --ok:   #0ca30c;
     --warn: #b07200;
     --crit: #d03b3b;
-    --shadow: 0 1px 2px rgba(16,20,25,.04), 0 8px 24px -12px rgba(16,20,25,.12);
+    --shadow: 0 1px 2px rgba(14,17,22,.04), 0 10px 28px -14px rgba(14,17,22,.16);
   }
   @media (prefers-color-scheme: dark) {
     :root:where(:not([data-theme="light"])) {
       color-scheme: dark;
-      --page:    #0e1117;
-      --surface: #161a22;
-      --raised:  #1c212b;
-      --ink:     #f2f4f8;
-      --ink-2:   #a8b2c1;
-      --ink-3:   #7d8694;
-      --rule:    #242a35;
-      --rule-2:  #1d222c;
-      --accent:  #3987e5;
-      --s1: #3987e5;
-      --s2: #d95926;
-      --s3: #199e70;
-      --ok:   #0ca30c;
+      --page:    #0a0c11;
+      --surface: #12151c;
+      --raised:  #181c25;
+      --ink:     #f1f3f7;
+      --ink-2:   #9aa3b2;
+      --ink-3:   #6d7684;
+      --rule:    #232833;
+      --rule-2:  #1a1e27;
+      --dot:     rgba(160,180,220,.05);
+      --accent:  #4c93ee;
+      --glow:    rgba(76,147,238,.35);
+      --s1: #4c93ee;
+      --s2: #e2703a;
+      --s3: #2bbd82;
+      --ok:   #1fc21f;
       --warn: #fab219;
-      --crit: #e05a5a;
-      --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px -12px rgba(0,0,0,.6);
+      --crit: #ef6a6a;
+      --shadow: 0 1px 2px rgba(0,0,0,.5), 0 10px 28px -14px rgba(0,0,0,.7);
     }
   }
   :root[data-theme="dark"] {
     color-scheme: dark;
-    --page:    #0e1117;
-    --surface: #161a22;
-    --raised:  #1c212b;
-    --ink:     #f2f4f8;
-    --ink-2:   #a8b2c1;
-    --ink-3:   #7d8694;
-    --rule:    #242a35;
-    --rule-2:  #1d222c;
-    --accent:  #3987e5;
-    --s1: #3987e5;
-    --s2: #d95926;
-    --s3: #199e70;
-    --ok:   #0ca30c;
-    --warn: #fab219;
-    --crit: #e05a5a;
-    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px -12px rgba(0,0,0,.6);
+    --page: #0a0c11; --surface: #12151c; --raised: #181c25;
+    --ink: #f1f3f7; --ink-2: #9aa3b2; --ink-3: #6d7684;
+    --rule: #232833; --rule-2: #1a1e27; --dot: rgba(160,180,220,.05);
+    --accent: #4c93ee; --glow: rgba(76,147,238,.35);
+    --s1: #4c93ee; --s2: #e2703a; --s3: #2bbd82;
+    --ok: #1fc21f; --warn: #fab219; --crit: #ef6a6a;
+    --shadow: 0 1px 2px rgba(0,0,0,.5), 0 10px 28px -14px rgba(0,0,0,.7);
   }
 
   *, *::before, *::after { box-sizing: border-box; }
-
   html { -webkit-text-size-adjust: 100%; }
   body {
     margin: 0;
-    background: var(--page);
+    background:
+      radial-gradient(var(--dot) 1px, transparent 1.2px) 0 0 / 22px 22px,
+      var(--page);
     color: var(--ink);
-    font: 15px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    font: 15px/1.6 var(--font-body);
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
   }
-  .wrap { max-width: 62rem; margin: 0 auto; padding: 0 1.5rem 6rem; }
-  .prose { max-width: 40rem; }
+  .wrap { max-width: 63rem; margin: 0 auto; padding: 0 1.5rem 6rem; }
+  .prose { max-width: 39rem; }
 
-  /* --- Mono is the instrument voice: every number and label wears it. ----- */
-  .mono, .rv, .nn, td.n, th.n, .kpi-v, .eyebrow, .chip, code, pre {
-    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  h1, h2, .figure-cap-title { font-family: var(--font-display); }
+
+  /* Mono is the instrument voice: every number, tick, and tag wears it. */
+  .mono, .rv, .lval, .nn, td.n, th.n, .kpi-v, .eyebrow, .tag, .fig-no,
+  .bezel, .ltick, code, pre {
+    font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
   }
 
   .eyebrow {
-    font-size: .6875rem; letter-spacing: .13em; text-transform: uppercase;
+    font-size: .6875rem; letter-spacing: .14em; text-transform: uppercase;
     color: var(--ink-3); font-weight: 500;
   }
+  .eyebrow.accent { color: var(--accent); font-weight: 600; }
 
-  /* --- Masthead ---------------------------------------------------------- */
-  header { padding: 3.5rem 0 0; }
-  .brand { display: flex; align-items: baseline; gap: .75rem; flex-wrap: wrap; }
+  /* --- Bezel: a fixed instrument nameplate, dark in both themes ---------- */
+  .bezel {
+    background: #05070b; color: #cfd6e0;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: .55rem 1.25rem; font-size: .6875rem; letter-spacing: .1em;
+    text-transform: uppercase; gap: 1rem;
+  }
+  .bezel-l { display: flex; align-items: center; gap: .55rem; min-width: 0; }
+  .bezel-r { color: #7c8798; white-space: nowrap; }
+  @media (max-width: 34rem) { .bezel-r { display: none; } }
+  .led {
+    width: 7px; height: 7px; border-radius: 50%; flex: none;
+    background: var(--ok); box-shadow: 0 0 6px 1.5px var(--ok);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .led { animation: pulse 2.6s ease-in-out infinite; }
+  }
+  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+
+  /* --- Masthead ------------------------------------------------------------ */
+  header { padding: 3rem 0 0; }
+  .brand { display: flex; align-items: baseline; gap: .8rem; flex-wrap: wrap; }
   h1 {
-    font-size: clamp(1.75rem, 4vw, 2.25rem); font-weight: 640;
-    letter-spacing: -.025em; margin: 0; text-wrap: balance;
+    font-weight: 700; font-size: clamp(1.9rem, 4.4vw, 2.5rem);
+    letter-spacing: -.01em; margin: 0; text-wrap: balance;
   }
   .tagline {
-    margin: .6rem 0 0; color: var(--ink-2); font-size: 1.0625rem;
-    max-width: 34rem; text-wrap: balance;
+    margin: .65rem 0 0; color: var(--ink-2); font-size: 1.0625rem;
+    max-width: 32rem; text-wrap: balance;
   }
   .masthead-rule { height: 1px; background: var(--rule); margin: 2rem 0 0; }
 
-  /* --- Thesis ------------------------------------------------------------ */
-  .thesis { padding: 2.75rem 0 0; display: grid; gap: 2rem; }
-  @media (min-width: 54rem) { .thesis { grid-template-columns: 1fr 15rem; align-items: start; } }
+  /* --- Thesis -------------------------------------------------------------- */
+  .thesis { padding: 2.75rem 0 0; display: grid; gap: 2.25rem; }
+  @media (min-width: 54rem) { .thesis { grid-template-columns: 1fr 15.5rem; align-items: start; } }
   .thesis h2 {
-    font-size: clamp(1.25rem, 2.6vw, 1.5rem); font-weight: 600; letter-spacing: -.02em;
-    line-height: 1.35; margin: .55rem 0 .9rem; text-wrap: balance;
+    font-weight: 400; font-size: clamp(1.4rem, 2.8vw, 1.75rem); letter-spacing: -.01em;
+    line-height: 1.35; margin: .6rem 0 1rem; text-wrap: balance;
   }
+  .thesis h2 em { font-style: italic; color: var(--ink-2); }
   .thesis p { color: var(--ink-2); margin: 0 0 .8rem; }
   .thesis b { color: var(--ink); font-weight: 600; }
 
   .figure-card {
     background: var(--surface); border: 1px solid var(--rule);
-    border-radius: 14px; padding: 1.25rem 1.35rem; box-shadow: var(--shadow);
+    border-radius: 6px; padding: 1.4rem 1.4rem 1.3rem; box-shadow: var(--shadow);
   }
+  .rc { position: absolute; width: 11px; height: 11px; pointer-events: none; }
+  .rc.tl { top: -1px; left: -1px; border-top: 2px solid var(--accent); border-left: 2px solid var(--accent); }
+  .rc.tr { top: -1px; right: -1px; border-top: 2px solid var(--accent); border-right: 2px solid var(--accent); }
+  .rc.bl { bottom: -1px; left: -1px; border-bottom: 2px solid var(--accent); border-left: 2px solid var(--accent); }
+  .rc.br { bottom: -1px; right: -1px; border-bottom: 2px solid var(--accent); border-right: 2px solid var(--accent); }
   .figure-num {
-    font-size: 3.25rem; line-height: .95; font-weight: 660; letter-spacing: -.045em;
+    font-size: 3.4rem; line-height: .95; font-weight: 600; letter-spacing: -.03em;
     color: var(--crit); font-variant-numeric: tabular-nums;
+    text-shadow: 0 0 26px color-mix(in srgb, var(--crit) 30%, transparent);
   }
-  .figure-cap { color: var(--ink-2); font-size: .8125rem; margin-top: .55rem; }
+  .figure-cap { color: var(--ink-2); font-size: .8125rem; margin-top: .6rem; line-height: 1.55; }
 
-  /* --- KPI strip --------------------------------------------------------- */
+  /* --- Hero ladder: the log-scale gas comparison -------------------------- */
+  .ladder {
+    margin-top: 2.5rem; background: var(--surface); border: 1px solid var(--rule);
+    border-radius: 6px; padding: 1.5rem 1.5rem 1.1rem; box-shadow: var(--shadow);
+  }
+  .ladder-field { position: relative; display: flex; flex-direction: column; gap: 1.15rem; padding-top: 1.6rem; }
+  .lrow { display: grid; grid-template-columns: minmax(0,11.5rem) 1fr; gap: 1rem; align-items: center; }
+  @media (max-width: 34rem) { .lrow { grid-template-columns: 1fr; gap: .25rem; } }
+  .lrl { font-size: .8125rem; color: var(--ink-2); }
+  .ltrack { position: relative; height: 20px; background-image: repeating-linear-gradient(
+      to right, var(--rule) 0, var(--rule) 1px, transparent 1px, transparent 25%);
+  }
+  .lbar {
+    position: absolute; left: 0; top: 3px; height: 14px; width: var(--w);
+    background: linear-gradient(to right, var(--s1), color-mix(in srgb, var(--s1) 78%, white 0%));
+    border-radius: 3px; min-width: 3px;
+  }
+  .lbar.s2 { background: linear-gradient(to right, var(--s2), color-mix(in srgb, var(--s2) 80%, white 0%)); }
+  .lbar.dim { background: var(--ink-3); opacity: .55; }
+  .lval {
+    position: absolute; top: 50%; left: var(--w); transform: translate(.6rem, -50%);
+    font-size: .8125rem; font-weight: 600; white-space: nowrap;
+  }
+  .lfloor {
+    position: absolute; top: 0; bottom: -.2rem; width: 0;
+    border-left: 1.5px dashed var(--s2);
+  }
+  .lfloor-tag {
+    position: absolute; top: -1.55rem; left: 0; transform: translateX(-50%);
+    font-family: var(--font-mono); font-size: .625rem; letter-spacing: .06em;
+    color: var(--s2); font-weight: 600; white-space: nowrap;
+  }
+  .laxis { position: relative; height: 1.1rem; margin-top: .6rem; border-top: 1px solid var(--rule); }
+  .ltick { position: absolute; top: 0; transform: translateX(-50%); padding-top: .3rem; }
+  .ltick span { font-size: .625rem; color: var(--ink-3); }
+  .ltick::before {
+    content: ""; position: absolute; top: -1px; left: 50%; width: 1px; height: 5px;
+    background: var(--ink-3); transform: translateX(-50%);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .lbar, .bar, .stack {
+      animation: grow .75s cubic-bezier(.22,.7,.3,1) both; animation-delay: var(--d, 0ms);
+      transform-origin: left center;
+    }
+    @keyframes grow { from { transform: scaleX(0); } to { transform: none; } }
+  }
+
+  /* --- KPI strip ----------------------------------------------------------- */
   .kpis {
     display: grid; gap: 1px; background: var(--rule);
-    border: 1px solid var(--rule); border-radius: 14px; overflow: hidden;
-    margin: 2.5rem 0 0;
+    border: 1px solid var(--rule); border-radius: 6px; overflow: hidden;
+    margin: 2.25rem 0 0;
   }
   @media (min-width: 40rem) { .kpis { grid-template-columns: repeat(3, 1fr); } }
-  .kpi { background: var(--surface); padding: 1.15rem 1.25rem; }
-  .kpi-v { font-size: 1.65rem; font-weight: 620; letter-spacing: -.03em; display: block; }
-  .kpi-l { color: var(--ink); font-size: .875rem; font-weight: 550; margin-top: .3rem; }
-  .kpi-d { color: var(--ink-3); font-size: .8125rem; margin-top: .15rem; }
+  .kpi { background: var(--surface); padding: 1.1rem 1.25rem; }
+  .kpi-v { font-size: 1.6rem; font-weight: 600; letter-spacing: -.02em; display: block; }
+  .kpi-l { color: var(--ink); font-size: .875rem; font-weight: 600; margin-top: .35rem; font-family: var(--font-body); }
+  .kpi-d { color: var(--ink-3); font-size: .8125rem; margin-top: .15rem; font-family: var(--font-body); }
 
-  /* --- Sections ---------------------------------------------------------- */
+  /* --- Sections -------------------------------------------------------------- */
   section { padding: 3.25rem 0 0; }
-  .shead {
-    display: flex; align-items: center; gap: .7rem; flex-wrap: wrap;
-    padding-bottom: .1rem;
-  }
-  h2 { font-size: 1.0625rem; font-weight: 600; letter-spacing: -.01em; margin: 0; }
-  .lede { color: var(--ink-2); margin: .5rem 0 1.15rem; max-width: 42rem; }
+  .fig-meta { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; margin-bottom: .5rem; }
+  .fig-no { font-size: .6875rem; letter-spacing: .1em; color: var(--ink-3); }
+  h2 { font-weight: 400; font-size: 1.375rem; letter-spacing: -.005em; margin: 0; }
+  .lede { color: var(--ink-2); margin: .6rem 0 1.15rem; max-width: 42rem; font-family: var(--font-body); }
   .lede em { font-style: normal; color: var(--ink); font-weight: 600; }
 
-  /* Provenance chips encode how much each number can be trusted. */
-  .chip {
-    font-size: .625rem; letter-spacing: .1em; text-transform: uppercase;
-    padding: .2rem .5rem .18rem; border-radius: 999px; font-weight: 600;
-    border: 1px solid currentColor; white-space: nowrap;
+  /* Provenance tags: bracketed instrument labels, not SaaS pill badges. */
+  .tag {
+    font-size: .625rem; letter-spacing: .09em; text-transform: uppercase;
+    padding: .18rem .4rem; border-radius: 3px; font-weight: 600; white-space: nowrap;
+    border: 1px solid currentColor;
   }
-  .chip::before { content: "● "; font-size: .7em; vertical-align: .1em; }
-  .chip.meas { color: var(--ok); }
-  .chip.model { color: var(--warn); }
-  .chip.exact { color: var(--accent); }
-  .chip.ind { color: var(--ink-3); }
-  .chip.derived { color: var(--ink-3); }
+  .tag.meas   { color: var(--ok); }
+  .tag.model  { color: var(--warn); }
+  .tag.exact  { color: var(--accent); }
+  .tag.ind    { color: var(--ink-3); }
+  .tag.derived{ color: var(--ink-3); }
 
-  /* --- Charts ------------------------------------------------------------ */
+  /* --- Charts ---------------------------------------------------------------- */
   .chart {
-    background: var(--surface); border: 1px solid var(--rule); border-radius: 14px;
-    padding: 1.2rem 1.35rem; display: flex; flex-direction: column; gap: .75rem;
+    background: var(--surface); border: 1px solid var(--rule); border-radius: 6px;
+    padding: 1.25rem 1.4rem; display: flex; flex-direction: column; gap: .8rem;
     box-shadow: var(--shadow);
   }
   .row { display: grid; grid-template-columns: minmax(0, 12rem) 1fr; gap: 1rem; align-items: center; }
   @media (max-width: 34rem) { .row { grid-template-columns: 1fr; gap: .3rem; } }
-  .row:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 8px; }
-  .rl { color: var(--ink-2); font-size: .875rem; min-width: 0; }
-  .track { display: flex; align-items: center; gap: .75rem; min-width: 0; }
-  .bar, .stack { height: 13px; border-radius: 4px; flex: none; }
-  .bar { width: var(--w); }
-  .bar.dim { opacity: .55; }
-  .stack { display: flex; width: 100%; }
-  .seg { height: 100%; min-width: 2px; width: var(--w); display: block; border-radius: 4px; }
-  /* 2px surface gap between stacked segments. */
+  .row:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 4px; }
+  .rl { color: var(--ink-2); font-size: .875rem; min-width: 0; font-family: var(--font-body); }
+  .track {
+    display: flex; align-items: center; gap: .75rem; min-width: 0; height: 13px;
+    background-image: repeating-linear-gradient(
+      to right, var(--rule) 0, var(--rule) 1px, transparent 1px, transparent 25%);
+  }
+  .bar, .stack { height: 13px; border-radius: 3px; flex: none; }
+  .bar { width: var(--w); background: var(--s1); }
+  .bar.2 { background: var(--s2); }
+  .bar.dim { opacity: .5; background: var(--ink-3); }
+  .stack { display: flex; width: 100%; background: transparent; }
+  .seg { height: 100%; min-width: 2px; width: var(--w); display: block; border-radius: 3px; }
   .seg + .seg { margin-left: 2px; }
   .s1 { background: var(--s1); }
   .s2 { background: var(--s2); }
   .s3 { background: var(--s3); }
-  .rv { font-size: .8125rem; white-space: nowrap; font-weight: 550; }
+  .rv { font-size: .8125rem; white-space: nowrap; font-weight: 600; }
   .note { color: var(--ink-3); margin-left: .5rem; font-weight: 400; }
 
-  @media (prefers-reduced-motion: no-preference) {
-    .bar, .stack { animation: grow .7s cubic-bezier(.22,.7,.3,1) both; animation-delay: var(--d, 0ms); }
-    @keyframes grow { from { transform: scaleX(0); } to { transform: none; } }
-    .bar, .stack { transform-origin: left center; }
-  }
-
-  .legend { display: flex; gap: 1.15rem; flex-wrap: wrap; margin: .95rem 0 0; padding: 0; list-style: none; }
+  .legend { display: flex; gap: 1.15rem; flex-wrap: wrap; margin: .95rem 0 0; padding: 0; list-style: none; font-family: var(--font-body); }
   .legend li { display: flex; align-items: center; gap: .45rem; font-size: .8125rem; color: var(--ink-2); }
-  .sw { width: 11px; height: 11px; border-radius: 3px; flex: none; }
+  .sw { width: 10px; height: 10px; border-radius: 2px; flex: none; }
+
+  /* --- Overhead proportion --------------------------------------------------- */
+  .prop { background: var(--surface); border: 1px solid var(--rule); border-radius: 6px;
+          padding: 1.25rem 1.4rem; box-shadow: var(--shadow); }
+  .prop-bar { display: flex; height: 26px; border-radius: 4px; overflow: hidden;
+              background-image: repeating-linear-gradient(
+                to right, var(--rule) 0, var(--rule) 1px, transparent 1px, transparent 10%); }
+  .prop-seg { height: 100%; }
+  .prop-seg + .prop-seg { margin-left: 2px; }
+  .prop-seg.hash { background: var(--s3); }
+  .prop-seg.over { background: var(--ink-3); }
+  .prop-keys { display: flex; flex-wrap: wrap; gap: 1.6rem; margin-top: .9rem; font-family: var(--font-body); }
+  .prop-key { display: flex; flex-direction: column; gap: .15rem; }
+  .prop-key .pk-v { font-family: var(--font-mono); font-size: 1.05rem; font-weight: 600; }
+  .prop-key.hash .pk-v { color: var(--s3); }
+  .prop-key.over .pk-v { color: var(--ink-2); }
+  .prop-key .pk-l { font-size: .8125rem; color: var(--ink-2); }
 
   .cav {
     font-size: .8438rem; color: var(--ink-2); border-left: 2px solid var(--rule);
-    padding-left: .95rem; margin: 1.1rem 0 0; max-width: 42rem;
+    padding-left: .95rem; margin: 1.1rem 0 0; max-width: 42rem; font-family: var(--font-body);
   }
   .cav b { color: var(--ink); font-weight: 600; }
-  code { font-size: .9em; background: var(--raised); padding: .1em .35em; border-radius: 4px; }
+  code { font-size: .9em; background: var(--raised); padding: .1em .35em; border-radius: 3px; font-family: var(--font-mono); }
 
-  /* --- Correctness ------------------------------------------------------- */
+  /* --- Correctness ------------------------------------------------------------ */
   .nist-grid { display: grid; gap: 1px; background: var(--rule); border: 1px solid var(--rule);
-               border-radius: 14px; overflow: hidden; }
+               border-radius: 6px; overflow: hidden; }
   @media (min-width: 44rem) { .nist-grid { grid-template-columns: repeat(3, 1fr); } }
   .nist { background: var(--surface); padding: 1.1rem 1.25rem; display: flex; flex-direction: column; gap: .1rem; }
-  .nn { font-size: 1.5rem; font-weight: 620; letter-spacing: -.03em; color: var(--ok); }
-  .nl { font-size: .875rem; font-weight: 550; }
-  .nd { font-size: .8125rem; color: var(--ink-3); }
+  .nn { font-size: 1.5rem; font-weight: 600; letter-spacing: -.02em; color: var(--ok); }
+  .nl { font-size: .875rem; font-weight: 600; font-family: var(--font-body); }
+  .nd { font-size: .8125rem; color: var(--ink-3); font-family: var(--font-body); }
 
-  /* --- Table ------------------------------------------------------------- */
-  .scroll { overflow-x: auto; border: 1px solid var(--rule); border-radius: 14px; background: var(--surface); }
-  table { border-collapse: collapse; width: 100%; font-size: .8125rem; min-width: 40rem; }
+  /* --- Table ------------------------------------------------------------------ */
+  .scroll { overflow-x: auto; border: 1px solid var(--rule); border-radius: 6px; background: var(--surface); }
+  table { border-collapse: collapse; width: 100%; font-size: .8125rem; min-width: 40rem; font-family: var(--font-body); }
   th, td { text-align: left; padding: .65rem .9rem; border-bottom: 1px solid var(--rule-2); }
-  thead th { color: var(--ink-3); font-weight: 500; font-size: .75rem;
-             letter-spacing: .05em; text-transform: uppercase; }
+  thead th { color: var(--ink-3); font-weight: 600; font-size: .75rem;
+             letter-spacing: .05em; text-transform: uppercase; font-family: var(--font-mono); }
   tbody tr:last-child td { border-bottom: 0; }
-  td.n, th.n { text-align: right; }
+  td.n, th.n { text-align: right; font-family: var(--font-mono); }
 
-  details { margin-top: 1.1rem; }
+  details { margin-top: 1.1rem; font-family: var(--font-body); }
   summary { cursor: pointer; color: var(--ink-2); font-size: .875rem; padding: .3rem 0; }
   summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
-  pre { background: var(--raised); border: 1px solid var(--rule); border-radius: 10px;
+  pre { background: var(--raised); border: 1px solid var(--rule); border-radius: 5px;
         padding: .9rem 1rem; overflow-x: auto; font-size: .8125rem; line-height: 1.7; margin: .7rem 0 0; }
   pre code { background: none; padding: 0; }
 
   footer { margin-top: 4rem; padding-top: 1.5rem; border-top: 1px solid var(--rule);
-           color: var(--ink-3); font-size: .8125rem; max-width: 44rem; }
+           color: var(--ink-3); font-size: .8125rem; max-width: 44rem; font-family: var(--font-body); }
   footer b { color: var(--ink-2); font-weight: 600; }
   a { color: var(--accent); text-underline-offset: 2px; }
 </style>
 </head>
 <body>
+
+<div class="bezel">
+  <div class="bezel-l"><span class="led"></span><span>KYVANTA — FIPS 205 RESEARCH BUILD</span></div>
+  <span class="bezel-r">MEASURED, NOT ESTIMATED</span>
+</div>
+
 <div class="wrap">
 
 <header>
   <div class="brand">
     <h1>Kyvanta</h1>
-    <span class="eyebrow">FIPS&nbsp;205 · SLH-DSA · Ethereum</span>
+    <span class="eyebrow">SLH-DSA · Ethereum</span>
   </div>
   <p class="tagline">What post-quantum signatures would actually cost Ethereum —
   measured, not estimated.</p>
@@ -249,9 +348,8 @@
 
 <div class="thesis">
   <div class="prose">
-    <span class="eyebrow">The finding</span>
-    <h2>The obstacle is bandwidth, not computation — and it is not the one most
-    work optimises for.</h2>
+    <span class="eyebrow accent">The finding</span>
+    <h2>The obstacle is bandwidth, not computation<br><em>— and it is not the one most work optimises for.</em></h2>
     <p>Verification is a solved problem. A native precompile brings SLH-DSA
     verification to roughly 106,000 gas of execution, the same order as precompiles
     Ethereum already ships.</p>
@@ -263,13 +361,57 @@
     <p>Reducing that needs a smaller signature or somewhere else to put it — <b>not a
     faster verifier</b>.</p>
   </div>
-  <div class="figure-card">
+  <div class="figure-card" style="position:relative">
+    <i class="rc tl"></i><i class="rc tr"></i><i class="rc bl"></i><i class="rc br"></i>
     <div class="figure-num">7×</div>
     <div class="figure-cap">The floor. Cost of a post-quantum transfer with
     verification priced at zero — 147,208 gas, capping a 30M-gas block at
     <b>203 transactions</b> against today's 1,428.</div>
   </div>
 </div>
+
+
+      <div class="ladder">
+        <div class="ladder-field">
+          
+        <div class="lrow" tabindex="0" role="listitem"
+             aria-label="ECDSA — today: 21k gas">
+          <div class="lrl">ECDSA — today</div>
+          <div class="ltrack">
+            <div class="lbar s1" style="--w:13.008%;--d:0ms"></div>
+            <span class="lval" style="--w:13.008%">21k</span>
+          </div>
+        </div>
+        <div class="lrow" tabindex="0" role="listitem"
+             aria-label="PQ — floor (free verify): 147k gas">
+          <div class="lrl">PQ — floor (free verify)</div>
+          <div class="ltrack">
+            <div class="lbar s2" style="--w:47.149%;--d:110ms"></div>
+            <span class="lval" style="--w:47.149%">147k</span>
+          </div>
+        </div>
+        <div class="lrow" tabindex="0" role="listitem"
+             aria-label="PQ — precompile: 253k gas">
+          <div class="lrl">PQ — precompile</div>
+          <div class="ltrack">
+            <div class="lbar s1" style="--w:56.661%;--d:220ms"></div>
+            <span class="lval" style="--w:56.661%">253k</span>
+          </div>
+        </div>
+        <div class="lrow" tabindex="0" role="listitem"
+             aria-label="PQ — in EVM: 2.30M gas — not recommended, shown for comparison">
+          <div class="lrl">PQ — in EVM</div>
+          <div class="ltrack">
+            <div class="lbar s1 dim" style="--w:95.372%;--d:330ms"></div>
+            <span class="lval" style="--w:95.372%">2.30M</span>
+          </div>
+        </div>
+          <div class="lfloor" style="left:47.149%">
+            <span class="lfloor-tag">FLOOR — 147,208 GAS, NEVER GOES AWAY</span>
+          </div>
+        </div>
+        <div class="laxis"><div class="ltick" style="left:0.000%"><span>10k</span></div><div class="ltick" style="left:19.261%"><span>30k</span></div><div class="ltick" style="left:40.369%"><span>100k</span></div><div class="ltick" style="left:59.631%"><span>300k</span></div><div class="ltick" style="left:80.739%"><span>1.00M</span></div><div class="ltick" style="left:100.000%"><span>3.00M</span></div></div>
+      </div>
 
 <div class="kpis">
   <div class="kpi">
@@ -290,10 +432,9 @@
 </div>
 
 <section id="gas">
-  <div class="shead">
+  <div class="fig-head">
+    <div class="fig-meta"><span class="fig-no">FIG. 02</span><span class="tag meas">Measured</span><span class="tag model">Precompile modelled</span></div>
     <h2>Gas per transfer</h2>
-    <span class="chip meas">Measured</span>
-    <span class="chip model">Precompile modelled</span>
   </div>
   <p class="lede">A native precompile is worth <em>9.1×</em> against an in-EVM
   implementation — and leaves the calldata charge entirely untouched.</p>
@@ -333,21 +474,31 @@
 </section>
 
 <section id="overhead">
-  <div class="shead">
-    <h2>In-EVM verification is 89% overhead</h2>
-    <span class="chip meas">Measured</span>
+  <div class="fig-head">
+    <div class="fig-meta"><span class="fig-no">FIG. 03</span><span class="tag meas">Measured</span></div>
+    <h2>Where the gas goes</h2>
   </div>
   <p class="lede">A hash call inside the Solidity verifier costs <em>978 gas</em>
-  against a nominal <em>108</em> for the SHA-256 precompile at that input size. The
-  difference is memory writes, <code>staticcall</code> framing, and loop control — not
-  hashing. This is why a precompile is worth so much, and a caution against reading
-  in-EVM benchmarks of any scheme as a statement about that scheme's cost.</p>
+  against a nominal <em>108</em> for the SHA-256 precompile at that input size.</p>
+  <div class="prop">
+    <div class="prop-bar">
+      <div class="prop-seg hash" style="width:11%"></div>
+      <div class="prop-seg over" style="width:89%"></div>
+    </div>
+    <div class="prop-keys">
+      <div class="prop-key hash"><span class="pk-v">11%</span><span class="pk-l">actual SHA-256 work</span></div>
+      <div class="prop-key over"><span class="pk-v">89%</span><span class="pk-l">EVM overhead — memory, <code>staticcall</code> framing, loop control</span></div>
+    </div>
+  </div>
+  <p class="cav">This is why a precompile is worth so much, and a caution against
+  reading in-EVM benchmarks of any cryptographic scheme as a statement about that
+  scheme's true cost.</p>
 </section>
 
 <section id="capacity">
-  <div class="shead">
+  <div class="fig-head">
+    <div class="fig-meta"><span class="fig-no">FIG. 04</span><span class="tag derived">Derived</span></div>
     <h2>Block capacity</h2>
-    <span class="chip derived">Derived</span>
   </div>
   <p class="lede">Transactions per 30M-gas block, and the throughput that implies at
   12-second slots.</p>
@@ -355,37 +506,37 @@
         <div class="row" tabindex="0" role="listitem" aria-label="ECDSA — today: 1,428, 119.0 tx/s">
           <div class="rl">ECDSA — today</div>
           <div class="track">
-            <div class="bar s1" style="--w:100.000%;--d:0ms"></div>
+            <div class="bar 1" style="--w:100.000%;--d:0ms"></div>
             <div class="rv">1,428<span class="note">119.0 tx/s</span></div>
           </div>
         </div>
         <div class="row" tabindex="0" role="listitem" aria-label="PQ — free verification: 203, 16.9 tx/s">
           <div class="rl">PQ — free verification</div>
           <div class="track">
-            <div class="bar s1 dim" style="--w:14.216%;--d:90ms"></div>
+            <div class="bar 1 dim" style="--w:14.216%;--d:90ms"></div>
             <div class="rv">203<span class="note">16.9 tx/s</span></div>
           </div>
         </div>
         <div class="row" tabindex="0" role="listitem" aria-label="PQ — precompile: 118, 9.8 tx/s">
           <div class="rl">PQ — precompile</div>
           <div class="track">
-            <div class="bar s1 dim" style="--w:8.263%;--d:180ms"></div>
+            <div class="bar 1 dim" style="--w:8.263%;--d:180ms"></div>
             <div class="rv">118<span class="note">9.8 tx/s</span></div>
           </div>
         </div>
         <div class="row" tabindex="0" role="listitem" aria-label="PQ — in EVM: 13, 1.1 tx/s">
           <div class="rl">PQ — in EVM</div>
           <div class="track">
-            <div class="bar s1 dim" style="--w:0.910%;--d:270ms"></div>
+            <div class="bar 1 dim" style="--w:0.910%;--d:270ms"></div>
             <div class="rv">13<span class="note">1.1 tx/s</span></div>
           </div>
         </div></div>
 </section>
 
 <section id="size">
-  <div class="shead">
+  <div class="fig-head">
+    <div class="fig-meta"><span class="fig-no">FIG. 05</span><span class="tag exact">Exact</span></div>
     <h2>Signature size</h2>
-    <span class="chip exact">Exact</span>
   </div>
   <p class="lede">Machine-independent and identical everywhere. This is the number
   that drives every other figure on this page.</p>
@@ -393,49 +544,49 @@
         <div class="row" tabindex="0" role="listitem" aria-label="ECDSA secp256k1: 65 B, baseline">
           <div class="rl">ECDSA secp256k1</div>
           <div class="track">
-            <div class="bar s1" style="--w:0.700%;--d:0ms"></div>
+            <div class="bar 1" style="--w:0.700%;--d:0ms"></div>
             <div class="rv">65 B<span class="note">baseline</span></div>
           </div>
         </div>
         <div class="row" tabindex="0" role="listitem" aria-label="SLH-DSA 128s: 7.7 KB, 120×">
           <div class="rl">SLH-DSA 128s</div>
           <div class="track">
-            <div class="bar s2" style="--w:15.757%;--d:70ms"></div>
+            <div class="bar 2" style="--w:15.757%;--d:70ms"></div>
             <div class="rv">7.7 KB<span class="note">120×</span></div>
           </div>
         </div>
         <div class="row" tabindex="0" role="listitem" aria-label="SLH-DSA 192s: 15.8 KB, 249×">
           <div class="rl">SLH-DSA 192s</div>
           <div class="track">
-            <div class="bar s2" style="--w:32.542%;--d:140ms"></div>
+            <div class="bar 2" style="--w:32.542%;--d:140ms"></div>
             <div class="rv">15.8 KB<span class="note">249×</span></div>
           </div>
         </div>
         <div class="row" tabindex="0" role="listitem" aria-label="SLH-DSA 128f: 16.7 KB, 262×">
           <div class="rl">SLH-DSA 128f</div>
           <div class="track">
-            <div class="bar s2" style="--w:34.275%;--d:210ms"></div>
+            <div class="bar 2" style="--w:34.275%;--d:210ms"></div>
             <div class="rv">16.7 KB<span class="note">262×</span></div>
           </div>
         </div>
         <div class="row" tabindex="0" role="listitem" aria-label="SLH-DSA 256s: 29.1 KB, 458×">
           <div class="rl">SLH-DSA 256s</div>
           <div class="track">
-            <div class="bar s2" style="--w:59.756%;--d:280ms"></div>
+            <div class="bar 2" style="--w:59.756%;--d:280ms"></div>
             <div class="rv">29.1 KB<span class="note">458×</span></div>
           </div>
         </div>
         <div class="row" tabindex="0" role="listitem" aria-label="SLH-DSA 192f: 34.8 KB, 548×">
           <div class="rl">SLH-DSA 192f</div>
           <div class="track">
-            <div class="bar s2" style="--w:71.534%;--d:350ms"></div>
+            <div class="bar 2" style="--w:71.534%;--d:350ms"></div>
             <div class="rv">34.8 KB<span class="note">548×</span></div>
           </div>
         </div>
         <div class="row" tabindex="0" role="listitem" aria-label="SLH-DSA 256f: 48.7 KB, 767×">
           <div class="rl">SLH-DSA 256f</div>
           <div class="track">
-            <div class="bar s2" style="--w:100.000%;--d:420ms"></div>
+            <div class="bar 2" style="--w:100.000%;--d:420ms"></div>
             <div class="rv">48.7 KB<span class="note">767×</span></div>
           </div>
         </div></div>
@@ -447,10 +598,10 @@
 </section>
 
     <section id="latency">
-      <div class="shead">
-        <h2>Native verification latency</h2>
-        <span class="chip ind">Indicative</span>
-      </div>
+      <div class="fig-head">
+    <div class="fig-meta"><span class="fig-no">FIG. 01</span><span class="tag ind">Indicative</span></div>
+    <h2>Native verification latency</h2>
+  </div>
       <p class="lede">Post-quantum verification lands in the same order of magnitude as
       ECDSA recovery. This is the axis that <em>is not</em> the problem — and it is the
       one most work optimises.</p>
@@ -458,49 +609,49 @@
         <div class="row" tabindex="0" role="listitem" aria-label="ECDSA-secp256k1 — ecrecover: 297 µs">
           <div class="rl">ECDSA-secp256k1 — ecrecover</div>
           <div class="track">
-            <div class="bar s2" style="--w:5.589%;--d:0ms"></div>
+            <div class="bar 2" style="--w:5.589%;--d:0ms"></div>
             <div class="rv">297 µs</div>
           </div>
         </div>
         <div class="row" tabindex="0" role="listitem" aria-label="SHA2-128s: 376 µs, 2,159 hashes">
           <div class="rl">SHA2-128s</div>
           <div class="track">
-            <div class="bar s1" style="--w:7.083%;--d:70ms"></div>
+            <div class="bar 1" style="--w:7.083%;--d:70ms"></div>
             <div class="rv">376 µs<span class="note">2,159 hashes</span></div>
           </div>
         </div>
         <div class="row" tabindex="0" role="listitem" aria-label="SHAKE-128s: 2452 µs, 1,994 hashes">
           <div class="rl">SHAKE-128s</div>
           <div class="track">
-            <div class="bar s1" style="--w:46.137%;--d:140ms"></div>
+            <div class="bar 1" style="--w:46.137%;--d:140ms"></div>
             <div class="rv">2452 µs<span class="note">1,994 hashes</span></div>
           </div>
         </div>
         <div class="row" tabindex="0" role="listitem" aria-label="SHA2-192s: 797 µs, 3,057 hashes">
           <div class="rl">SHA2-192s</div>
           <div class="track">
-            <div class="bar s1" style="--w:15.002%;--d:210ms"></div>
+            <div class="bar 1" style="--w:15.002%;--d:210ms"></div>
             <div class="rv">797 µs<span class="note">3,057 hashes</span></div>
           </div>
         </div>
         <div class="row" tabindex="0" role="listitem" aria-label="SHAKE-192s: 4378 µs, 3,102 hashes">
           <div class="rl">SHAKE-192s</div>
           <div class="track">
-            <div class="bar s1" style="--w:82.381%;--d:280ms"></div>
+            <div class="bar 1" style="--w:82.381%;--d:280ms"></div>
             <div class="rv">4378 µs<span class="note">3,102 hashes</span></div>
           </div>
         </div>
         <div class="row" tabindex="0" role="listitem" aria-label="SHA2-256s: 1073 µs, 4,259 hashes">
           <div class="rl">SHA2-256s</div>
           <div class="track">
-            <div class="bar s1" style="--w:20.192%;--d:350ms"></div>
+            <div class="bar 1" style="--w:20.192%;--d:350ms"></div>
             <div class="rv">1073 µs<span class="note">4,259 hashes</span></div>
           </div>
         </div>
         <div class="row" tabindex="0" role="listitem" aria-label="SHAKE-256s: 5314 µs, 4,574 hashes">
           <div class="rl">SHAKE-256s</div>
           <div class="track">
-            <div class="bar s1" style="--w:100.000%;--d:420ms"></div>
+            <div class="bar 1" style="--w:100.000%;--d:420ms"></div>
             <div class="rv">5314 µs<span class="note">4,574 hashes</span></div>
           </div>
         </div></div>
@@ -511,9 +662,9 @@
       does not.</p>
     </section>
 <section id="optimisation">
-  <div class="shead">
+  <div class="fig-head">
+    <div class="fig-meta"><span class="fig-no">FIG. 06</span><span class="tag meas">Measured</span></div>
     <h2>Optimisation results</h2>
-    <span class="chip meas">Measured</span>
   </div>
   <p class="lede">Including the three that do not work. For a migration proposal the
   negative results matter <em>more</em> than the wins.</p>
@@ -521,42 +672,42 @@
         <div class="row" tabindex="0" role="listitem" aria-label="Parallel — one task per signature: 12.40×, 16 threads">
           <div class="rl">Parallel — one task per signature</div>
           <div class="track">
-            <div class="bar s1" style="--w:100.000%;--d:0ms"></div>
+            <div class="bar 1" style="--w:100.000%;--d:0ms"></div>
             <div class="rv">12.40×<span class="note">16 threads</span></div>
           </div>
         </div>
         <div class="row" tabindex="0" role="listitem" aria-label="Parallel — one task per key group: 5.10×, a pessimisation">
           <div class="rl">Parallel — one task per key group</div>
           <div class="track">
-            <div class="bar s1" style="--w:41.129%;--d:70ms"></div>
+            <div class="bar 1" style="--w:41.129%;--d:70ms"></div>
             <div class="rv">5.10×<span class="note">a pessimisation</span></div>
           </div>
         </div>
         <div class="row" tabindex="0" role="listitem" aria-label="SHA-2 midstate precomputation: 1.52×, 49% of blocks removed">
           <div class="rl">SHA-2 midstate precomputation</div>
           <div class="track">
-            <div class="bar s1" style="--w:12.258%;--d:140ms"></div>
+            <div class="bar 1" style="--w:12.258%;--d:140ms"></div>
             <div class="rv">1.52×<span class="note">49% of blocks removed</span></div>
           </div>
         </div>
         <div class="row" tabindex="0" role="listitem" aria-label="Algebraic batch verification: —, impossible">
           <div class="rl">Algebraic batch verification</div>
           <div class="track">
-            <div class="bar s2 dim" style="--w:0.700%;--d:210ms"></div>
+            <div class="bar 2 dim" style="--w:0.700%;--d:210ms"></div>
             <div class="rv">—<span class="note">impossible</span></div>
           </div>
         </div>
         <div class="row" tabindex="0" role="listitem" aria-label="Hash-input memoisation: —, provably useless">
           <div class="rl">Hash-input memoisation</div>
           <div class="track">
-            <div class="bar s2 dim" style="--w:0.700%;--d:280ms"></div>
+            <div class="bar 2 dim" style="--w:0.700%;--d:280ms"></div>
             <div class="rv">—<span class="note">provably useless</span></div>
           </div>
         </div>
         <div class="row" tabindex="0" role="listitem" aria-label="Cross-layer parallelism: —, unavailable">
           <div class="rl">Cross-layer parallelism</div>
           <div class="track">
-            <div class="bar s2 dim" style="--w:0.700%;--d:350ms"></div>
+            <div class="bar 2 dim" style="--w:0.700%;--d:350ms"></div>
             <div class="rv">—<span class="note">unavailable</span></div>
           </div>
         </div></div>
@@ -568,9 +719,9 @@
 </section>
 
 <section id="correctness">
-  <div class="shead">
+  <div class="fig-head">
+    <div class="fig-meta"><span class="fig-no">FIG. 07</span><span class="tag meas">NIST ACVP vectors</span></div>
     <h2>Correctness</h2>
-    <span class="chip meas">NIST ACVP vectors</span>
   </div>
   <p class="lede">Validated against NIST's official vectors for FIPS 205 across all
   twelve parameter sets, both signature interfaces, and both deterministic and hedged
@@ -584,7 +735,7 @@
 </section>
 
 <section id="data">
-  <div class="shead"><h2>The numbers</h2></div>
+  <div class="fig-head"><div class="fig-meta"><span class="fig-no">APPENDIX</span></div><h2>The numbers</h2></div>
   <div class="scroll">
     <table>
       <thead><tr>
