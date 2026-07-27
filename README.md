@@ -1,0 +1,132 @@
+# Kyvanta
+
+An Ethereum-compatible post-quantum signature verification layer.
+
+A research prototype exploring how Ethereum could move from ECDSA to hash-based
+post-quantum signatures (SPHINCS+ / SLH-DSA), and what that would actually cost.
+
+> **Research question:** can post-quantum signatures become practical for
+> blockchain systems without unacceptable increases in transaction cost?
+
+## Status
+
+| Phase | | |
+|---|---|---|
+| 0 | Workspace scaffold | done |
+| 1 | Instrumented hash layer | done |
+| 2 | WOTS+ | done |
+| 3 | FORS | done |
+| 4 | Hypertree + verification | done |
+| 5 | Key generation + signing | done |
+| 6 | **NIST ACVP correctness gate** | **done** |
+| 7 | Baseline benchmarking | done |
+| 8 | Ethereum transaction simulator | pending |
+| 9 | Optimization experiments | pending |
+| 10 | Precompile simulation + gas model | pending |
+| 11 | Dashboard, report, migration proposal | pending |
+| 12 | Zero-knowledge feasibility (stretch) | pending |
+
+See [`docs/PLAN.md`](docs/PLAN.md) for the full breakdown.
+
+## Correctness
+
+The verifier is validated against **NIST's official ACVP test vectors for
+FIPS 205**, not merely against itself:
+
+- `acvp_keygen` — 120 cases, all 12 parameter sets, byte-exact public *and*
+  private keys
+- `acvp_siggen` — 144 cases, byte-exact signatures across both signature
+  interfaces and both deterministic and hedged signing
+- `acvp_sigver` — 24 valid signatures accepted, 72 corrupted ones rejected,
+  covering all six of NIST's corruption modes (`R`, `SIGFORS`, `SIGHT`,
+  modified message, over-length, under-length)
+
+```
+cargo test --workspace --release
+```
+
+Self-consistency proves nothing here: an implementation that hashes in the
+wrong order will sign and verify its own signatures forever while agreeing with
+no one. Everything in phases 7 onward depends on this gate having passed.
+
+## Early findings
+
+From `cargo run -p ky-bench --release` (see `results/metrics.json`):
+
+**The cost of post-quantum signing is bandwidth, not computation.**
+
+| | ECDSA (ecrecover) | SLH-DSA-SHA2-128s |
+|---|---|---|
+| Signature size | 65 B | 7,856 B (**121x**) |
+| Verification | 297 us | 376 us |
+| Hash calls | — | ~2,159 |
+
+Verification latency lands in the same order of magnitude as ECDSA recovery.
+The 121x signature size does not — and on Ethereum, calldata is paid for by the
+byte and replicated to every archive node permanently. That is where the real
+cost lives, and phase 10 quantifies it in gas.
+
+Two further observations:
+
+- **Parameter choice inverts the usual instinct.** The `s` ("small") sets are
+  the right choice for a blockchain: verification is cheaper and signatures are
+  less than half the size. Signing is far slower, but signing happens once, off
+  chain. The `f` sets optimize the wrong end.
+- **The SHA-2 sets run ~6x faster than the SHAKE sets on this host**, almost
+  entirely because SHA-NI accelerates SHA-256 while Keccak has no equivalent on
+  x86. This is a hardware artifact, not a property of the schemes.
+
+### Reading the numbers honestly
+
+- **Signature sizes and hash-operation counts are exact** and identical on any
+  machine. Reason from these.
+- **Latencies are indicative only.** The ECDSA baseline uses the pure-Rust
+  `k256` crate; production Ethereum clients use `libsecp256k1`, which is
+  substantially faster. The ECDSA column is therefore *pessimistic*, and the
+  latency ratios above **understate** the real gap.
+
+## Layout
+
+```
+crates/
+  ky-hash      Tweakable hashes, ADRS encoding, instrumentation counters
+  ky-slhdsa    WOTS+, FORS, XMSS, hypertree, keygen/sign/verify
+  ky-evm       Ethereum-like transactions and state machine  (phase 8)
+  ky-bench     Benchmark harness and metrics collection
+  ky-cli       Developer command line
+contracts/     Foundry project for on-chain gas measurement   (phase 10)
+vectors/       NIST ACVP test vectors (subset)
+scripts/       Vector extraction
+docs/          Plan, research report, migration proposal
+```
+
+## Design decisions
+
+**Rust, implemented from scratch rather than bound to liboqs.** Instrumentation
+is the deliverable: the project needs exact hash-invocation counts, tree
+traversal traces, and swappable caching and batching strategies. None of that
+is reachable through an FFI boundary into a reference implementation.
+Correctness is established against NIST's vectors instead.
+
+**FIPS 205 (SLH-DSA), not SPHINCS+ v3.1.** SPHINCS+ was standardized as
+FIPS 205 in August 2024. Targeting the standard gives access to official test
+vectors, and a migration proposal citing a superseded draft would be a weaker
+artifact.
+
+## Reproducing
+
+```bash
+cargo test --workspace --release          # includes the NIST vectors
+cargo run -p ky-bench --release           # writes results/metrics.json
+cargo run -p ky-bench --release -- --quick  # skips slow `s`-set signing
+```
+
+Vectors were extracted from
+[usnistgov/ACVP-Server](https://github.com/usnistgov/ACVP-Server) with
+`scripts/extract_vectors.py`. The upstream files total 68 MB; the committed
+subset keeps every parameter set and interface while storing expected
+signatures as SHA-256 digests, since they are outputs rather than inputs.
+
+## License
+
+MIT OR Apache-2.0
