@@ -36,61 +36,68 @@ Each phase has an explicit exit criterion. A phase is not "done" until its
 criterion is demonstrated, not merely until code compiles.
 
 ### Phase 0 — Scaffold
-- [ ] Cargo workspace, git repo, directory structure
-- [ ] Shared dependency baseline, lint configuration
+- [x] Cargo workspace, git repo, directory structure
+- [x] Shared dependency baseline, lint configuration
 - **Exit:** `cargo build --workspace` succeeds.
 
 ### Phase 1 — Hash layer (`ky-hash`)
-- [ ] `Adrs` address struct: 32-byte form + 22-byte compressed form for SHA-2
-- [ ] Address type tags: `WotsHash`, `WotsPk`, `Tree`, `ForsTree`, `ForsRoots`, `WotsPrf`, `ForsPrf`
-- [ ] `HashFamily` trait: `f`, `h`, `t_l`, `prf`, `prf_msg`, `h_msg`
-- [ ] SHAKE256 family (all security categories)
-- [ ] SHA-2 family (SHA-256 for cat 1; SHA-512 for cat 3/5 in `H`/`T_l`/`H_msg`)
-- [ ] MGF1 and HMAC helpers
-- [ ] `HashCounter`: per-primitive invocation counts + bytes compressed
+- [x] `Adrs` address struct: 32-byte form + 22-byte compressed form for SHA-2
+- [x] Address type tags: `WotsHash`, `WotsPk`, `Tree`, `ForsTree`, `ForsRoots`, `WotsPrf`, `ForsPrf`
+- [x] `HashFamily` trait: `f`, `h`, `t_l`, `prf`, `prf_msg`, `h_msg`
+- [x] SHAKE256 family (all security categories)
+- [x] SHA-2 family (SHA-256 for cat 1; SHA-512 for cat 3/5 in `H`/`T_l`/`H_msg`)
+- [x] MGF1 and HMAC helpers
+- [x] `HashCounter`: per-primitive invocation counts + bytes compressed
 - **Exit:** Counter observes a non-zero, plausible call profile on a smoke test.
 
 ### Phase 2 — WOTS+ (`ky-slhdsa`)
-- [ ] Parameter sets: all 12 (SHA2/SHAKE x 128/192/256 x s/f)
-- [ ] `chain()` — the base hash chain
-- [ ] `base_w()` — message to base-w digits
-- [ ] Checksum computation
-- [ ] `wots_pk_from_sig()` — the verification-side primitive
+- [x] Parameter sets: all 12 (SHA2/SHAKE x 128/192/256 x s/f)
+- [x] `chain()` — the base hash chain
+- [x] `base_w()` — message to base-w digits
+- [x] Checksum computation
+- [x] `wots_pk_from_sig()` — the verification-side primitive
 - **Exit:** Round-trip `wots_sign` -> `wots_pk_from_sig` reproduces the public key.
 
 ### Phase 3 — FORS
-- [ ] `fors_sk_gen`, `fors_node`
-- [ ] `fors_pk_from_sig()`
-- [ ] Index extraction: `md` -> k indices of a bits each
+- [x] `fors_sk_gen`, `fors_node`
+- [x] `fors_pk_from_sig()`
+- [x] Index extraction: `md` -> k indices of a bits each
 - **Exit:** Round-trip sign -> pk_from_sig reproduces the FORS root.
 
 ### Phase 4 — Hypertree + full verify
-- [ ] `xmss_pk_from_sig()` — auth path walk
-- [ ] `ht_verify()` — d-layer traversal
-- [ ] Digest split: `md`, `idx_tree`, `idx_leaf`
-- [ ] `verify(msg, pk, sig) -> Valid | Invalid(reason)`
-- [ ] Structural signature parsing with length validation
+- [x] `xmss_pk_from_sig()` — auth path walk
+- [x] `ht_verify()` — d-layer traversal
+- [x] Digest split: `md`, `idx_tree`, `idx_leaf`
+- [x] `verify(msg, pk, sig) -> Valid | Invalid(reason)`
+- [x] Structural signature parsing with length validation
 - **Exit:** A signature produced by Phase 5 verifies; a mutated one does not.
 
 ### Phase 5 — Keygen + sign
-- [ ] `slh_keygen`, `xmss_sign`, `ht_sign`, `slh_sign` (hedged + deterministic)
+- [x] `slh_keygen`, `xmss_sign`, `ht_sign`, `slh_sign` (hedged + deterministic)
 - **Exit:** Self-consistent sign/verify round-trip across all parameter sets.
 
 ### Phase 6 — Correctness gate  **[blocks all later phases]**
-- [ ] Import NIST ACVP KAT vectors into `vectors/`
-- [ ] KAT runner: every parameter set, sign + verify
-- [ ] Property tests: random message/key round-trips
-- [ ] Negative tests: bit-flip in each signature region, truncation, over-length,
-      wrong public key, message substitution
+- [x] Import NIST ACVP KAT vectors into `vectors/`
+- [x] KAT runner: every parameter set, sign + verify
+- [x] Negative tests: bit-flip in each signature region, truncation, over-length,
+      wrong public key, message substitution — supplied by NIST's own sigVer
+      vectors, which corrupt a *named* region (`R`, `SIGFORS`, `SIGHT`) and so
+      catch a verifier that skips a stage
+- [ ] Property tests: randomized message/key round-trips (currently fixed-seed
+      round-trips only)
 - [ ] Fuzz targets for the signature parser
 - **Exit:** All KAT vectors pass. Every negative test returns `Invalid`.
+  **Met** for the KAT and negative criteria; the two unchecked items are
+  hardening beyond the gate, deferred rather than done.
 
 ### Phase 7 — Baseline benchmarking (`ky-bench`)
-- [ ] ECDSA secp256k1 baseline (`k256`): verify latency, sig size, recovery cost
-- [ ] SLH-DSA: verify latency per parameter set
-- [ ] Hash-operation counts (from Phase 1 instrumentation)
-- [ ] Peak resident memory per verification
-- [ ] Structured JSON output for the dashboard
+- [x] ECDSA secp256k1 baseline (`k256`): verify latency, sig size, recovery cost
+- [x] SLH-DSA: verify latency per parameter set
+- [x] Hash-operation counts (from Phase 1 instrumentation)
+- [x] Per-verification memory: heap allocation volume and high-water mark via a
+      tracking global allocator. Note this is *heap* usage, not process RSS —
+      the verifier keeps its working set in stack buffers, so the two differ.
+- [x] Structured JSON output for the dashboard
 - **Exit:** A reproducible `metrics.json` comparing ECDSA against 12 SLH-DSA sets.
 
 ### Phase 8 — Ethereum transaction simulator (`ky-evm`)
