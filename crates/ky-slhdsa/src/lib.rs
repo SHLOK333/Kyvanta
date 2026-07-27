@@ -55,7 +55,7 @@ pub mod hypertree;
 pub mod params;
 pub mod wots;
 
-pub use api::{PublicKey, SecretKey};
+pub use api::{debug_stages, DebugStages, PublicKey, SecretKey};
 pub use error::{Error, InvalidReason, Verdict};
 pub use params::{Family, ParamSet, ALL};
 

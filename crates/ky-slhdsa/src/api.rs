@@ -138,7 +138,7 @@ impl std::fmt::Debug for SecretKey {
 }
 
 /// The three index fields carved out of a message digest.
-struct DigestIndices {
+pub(crate) struct DigestIndices {
     /// The FORS message part.
     md: Vec<u8>,
     /// Which hypertree bottom-layer tree.
@@ -214,7 +214,7 @@ impl Slhdsa {
 
     /// Splits a message digest into the FORS message and the two hypertree
     /// indices.
-    fn split_digest(&self, digest: &[u8]) -> DigestIndices {
+    pub(crate) fn split_digest(&self, digest: &[u8]) -> DigestIndices {
         let p = &self.params;
         let (md_len, tree_len, leaf_len) = (p.md_bytes(), p.tree_idx_bytes(), p.leaf_idx_bytes());
         debug_assert_eq!(md_len + tree_len + leaf_len, p.m);
@@ -382,6 +382,74 @@ impl Slhdsa {
             None => Verdict::Invalid(InvalidReason::RootMismatch),
         }
     }
+}
+
+/// Intermediate values from a verification.
+///
+/// Exposed so that a second implementation -- the Solidity verifier in
+/// `contracts/` -- can be compared stage by stage rather than only at the final
+/// verdict. A mismatch then points at the stage that broke instead of merely
+/// reporting that something did.
+#[derive(Debug, Clone)]
+pub struct DebugStages {
+    /// `H_msg` output, `m` bytes.
+    pub digest: Vec<u8>,
+    /// The FORS message portion of the digest.
+    pub md: Vec<u8>,
+    pub idx_tree: u64,
+    pub idx_leaf: u32,
+    /// The recovered FORS public key, which is what the hypertree signs.
+    pub fors_pk: Vec<u8>,
+    /// The recomputed hypertree root, which is compared against `PK.root`.
+    pub ht_root: Vec<u8>,
+}
+
+/// Recomputes a verification, capturing its intermediate values.
+///
+/// Returns `None` only for structurally malformed input; a signature that is
+/// well formed but invalid still produces stages, since the point is to see
+/// *where* it diverges.
+pub fn debug_stages(
+    slh: &Slhdsa,
+    msg: &[u8],
+    sig: &[u8],
+    pk: &PublicKey,
+) -> Option<DebugStages> {
+    let p = slh.params();
+    let n = p.n;
+    if sig.len() != p.sig_bytes() || pk.as_bytes().len() != p.pk_bytes() {
+        return None;
+    }
+
+    let r = &sig[..n];
+    let fors_end = n + p.fors_sig_bytes();
+
+    let mut digest = vec![0u8; p.m];
+    slh.hasher().h_msg(r, pk.seed(), pk.root(), msg, &mut digest);
+    let idx = slh.split_digest(&digest);
+
+    let mut adrs = Adrs::new();
+    adrs.set_tree(idx.idx_tree);
+    adrs.set_type(AdrsType::ForsTree);
+    adrs.set_key_pair(idx.idx_leaf);
+    let fors_pk = slh.fors_pk_from_sig(&sig[n..fors_end], &idx.md, pk.seed(), &mut adrs);
+
+    let ht_root = slh.ht_root_from_sig(
+        fors_pk.as_slice(),
+        &sig[fors_end..],
+        pk.seed(),
+        idx.idx_tree,
+        idx.idx_leaf,
+    );
+
+    Some(DebugStages {
+        digest,
+        md: idx.md,
+        idx_tree: idx.idx_tree,
+        idx_leaf: idx.idx_leaf,
+        fors_pk: fors_pk.as_slice().to_vec(),
+        ht_root: ht_root.as_slice().to_vec(),
+    })
 }
 
 #[cfg(test)]

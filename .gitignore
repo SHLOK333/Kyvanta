@@ -5,6 +5,9 @@
 /contracts/out
 /contracts/cache
 /contracts/broadcast
+# Vendored dependency. Restore with:
+#   cd contracts && forge install foundry-rs/forge-std
+/contracts/lib
 
 # Generated benchmark output
 /results/*.json

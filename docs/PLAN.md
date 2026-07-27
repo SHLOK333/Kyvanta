@@ -144,12 +144,31 @@ Each experiment measured against the Phase 7 baseline, correctness re-verified.
   distinct keys while saving only a single compression.
 
 ### Phase 10 — Precompile simulation + gas model
-- [ ] Solidity SLH-DSA verifier in Foundry, measuring **real** EVM gas
-- [ ] Gas model for a hypothetical native `SPHINCS_VERIFY` precompile, priced
-      from the measured hash-op count against existing precompile pricing
-- [ ] Calldata cost analysis (signatures are 7.8-50 KB; this dominates)
-- [ ] Comparison: in-EVM vs. precompile vs. current ECDSA `ecrecover`
+- [x] Solidity SLH-DSA verifier in Foundry, measuring **real** EVM gas.
+      `contracts/src/SlhDsaSha2128s.sol` runs the full FIPS 205 algorithm and is
+      tested against a Rust-produced signature, so a Solidity bug cannot hide
+      behind a matching Rust bug. Measured: 2,156,760 execution gas.
+- [x] Gas model for a hypothetical native `SPHINCS_VERIFY` precompile, priced
+      from the measured hash-op count against the 0x02 precompile's own rate of
+      12 gas per word. Modelled: 253,252 gas all-in, 9.1x cheaper than in-EVM.
+- [x] Calldata cost analysis — 126k gas at 128s, which is 50% of the precompile
+      path and the irreducible floor.
+- [x] Comparison: in-EVM vs. precompile vs. current ECDSA `ecrecover`.
 - **Exit:** A defensible gas figure for each path and a block-capacity estimate.
+  **Met** — 21,000 / 2,303,968 / 253,252 gas, giving 1,428 / 13 / 118
+  transactions per 30M block.
+
+Findings worth carrying into the migration proposal:
+- **In-EVM verification is 89% overhead**: 978 gas per hash call against a
+  nominal 108 for the precompile at that size. The cost is memory writes,
+  staticcall framing, and loop control, not hashing.
+- **Calldata is the floor.** Priced at zero execution, a post-quantum transfer
+  still costs 147,208 gas (7x ECDSA, 203 per block). Reducing it needs a smaller
+  signature or somewhere else to put it, not a faster verifier.
+- **The EVM forces the parameter set**: there is a SHA-256 precompile but no
+  SHAKE256 one, so the SHAKE sets would need Keccak-f in Solidity.
+- **Phase 9's midstate optimisation is unavailable on-chain**, because the
+  precompile exposes no intermediate state.
 
 ### Phase 11 — Reporting
 - [ ] Performance dashboard (self-contained HTML from `metrics.json`)

@@ -1,0 +1,17 @@
+[profile.default]
+src = "src"
+out = "out"
+libs = ["lib"]
+test = "test"
+solc_version = "0.8.28"
+optimizer = true
+# High run count: an on-chain verifier is deployed once and called constantly,
+# so the tradeoff favours runtime gas over deployment size.
+optimizer_runs = 1000000
+# The verifier's hot paths carry more live values than the legacy pipeline's
+# stack can hold. via-ir also reflects how a real deployment would be built.
+via_ir = true
+# The verifier reads a JSON vector from the test directory.
+fs_permissions = [{ access = "read", path = "./test" }]
+# The hot loops are long; without this the test runner gives up early.
+gas_limit = "18446744073709551615"

@@ -22,7 +22,7 @@ post-quantum signatures (SPHINCS+ / SLH-DSA), and what that would actually cost.
 | 7 | Baseline benchmarking | done |
 | 8 | Ethereum transaction simulator | done |
 | 9 | Optimization experiments | done |
-| 10 | Precompile simulation + gas model | pending |
+| 10 | Precompile simulation + gas model | done |
 | 11 | Dashboard, report, migration proposal | pending |
 | 12 | Zero-knowledge feasibility (stretch) | pending |
 
@@ -166,6 +166,61 @@ These matter more for a migration proposal than the wins do:
 - **Hypertree layers cannot be parallelized.** Each layer's recomputed root is
   the message the layer above signs. Parallelism exists within a layer and
   across signatures, never between layers.
+
+## Gas on Ethereum (phase 10)
+
+There is a **working SLH-DSA verifier written in Solidity**
+(`contracts/src/SlhDsaSha2128s.sol`). It runs the real FIPS 205 algorithm in the
+EVM and is tested against a signature produced by the Rust implementation, which
+is itself validated against NIST's vectors — so a Solidity bug cannot hide
+behind a matching Rust bug. The execution figure below is **measured with
+`gasleft()`, not modelled**.
+
+| Path | Gas | vs ECDSA | Tx/block |
+|---|---|---|---|
+| ECDSA (`ecrecover`, today) | 21,000 | 1x | 1,428 |
+| Post-quantum, in EVM | **2,303,968** | 109x | 13 |
+| Post-quantum, precompile | **253,252** | 12x | 118 |
+
+Run it: `cd contracts && forge test -vv`, then
+`cargo run -p ky-bench --release --example gas_model`.
+
+### What the numbers say
+
+**In-EVM verification is 89% overhead.** It costs 978 gas per hash call against
+a nominal 108 for the SHA-256 precompile at that input size. The difference is
+memory writes, `staticcall` framing, and loop control — not hashing. A native
+precompile removes essentially all of it, and is **9.1x cheaper**.
+
+**Calldata is the floor.** Of the 253k gas a precompile would cost, 126k is
+calldata for the signature. Price verification at *zero* and a post-quantum
+transfer still costs 147,208 gas — 7x an ECDSA transfer, 203 per block. No
+amount of verification cleverness gets past that, because the signature still
+has to be transmitted and stored by every node forever. **Reducing it needs a
+smaller signature or a different place to put it, not a faster verifier.**
+
+**The EVM forces the parameter set.** There is a SHA-256 precompile at `0x02`
+but none for SHAKE256, so the SHAKE sets would need Keccak-f implemented in
+Solidity — thousands of gas per permutation against ~100 for a precompiled
+SHA-256 call. The choice is made by what the EVM already provides.
+
+**Phase 9's best optimization is unavailable on-chain.** Midstate precomputation
+needs access to SHA-256's intermediate state, and the precompile exposes none.
+An implementation wanting that saving in the EVM would have to implement the
+compression function itself and lose far more than it gained.
+
+### Precompile cost by parameter set
+
+| Parameter set | Blocks | Execution | Calldata | Total | Tx/block |
+|---|---|---|---|---|---|
+| SLH-DSA-SHA2-128s | 4,416 | 106k | 126k | **253k** | 118 |
+| SLH-DSA-SHA2-192s | 6,481 | 156k | 260k | 437k | 68 |
+| SLH-DSA-SHA2-256s | 9,021 | 217k | 478k | 715k | 41 |
+| SLH-DSA-SHA2-128f | 12,282 | 295k | 274k | 590k | 50 |
+| SLH-DSA-SHA2-256f | 18,214 | 437k | 799k | 1.26M | 23 |
+
+Modelled by pricing each SHA-256 compression at Ethereum's own published rate
+for the `0x02` precompile: 12 gas per 32-byte word, so 24 per 64-byte block.
 
 ### Reading the numbers honestly
 
