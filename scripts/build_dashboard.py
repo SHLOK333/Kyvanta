@@ -576,7 +576,11 @@ TEMPLATE = r"""<!doctype html>
   .s2 { background: var(--s2); }
   .s3 { background: var(--s3); }
   .rv { font-size: .8125rem; white-space: nowrap; font-weight: 600; }
-  .note { color: var(--ink-3); margin-left: .5rem; font-weight: 400; }
+  /* Overrides the nowrap it inherits from .rv: the longest gas breakdown
+     ("21k base · 126k calldata · 2.16M execution") is wider than some
+     viewports can give it, and forcing it onto one line pushed the whole
+     page past the viewport edge instead of wrapping locally. */
+  .note { color: var(--ink-3); margin-left: .5rem; font-weight: 400; white-space: normal; }
 
   .legend { display: flex; gap: 1.15rem; flex-wrap: wrap; margin: .95rem 0 0; padding: 0; list-style: none; font-family: var(--font-body); }
   .legend li { display: flex; align-items: center; gap: .45rem; font-size: .8125rem; color: var(--ink-2); }
