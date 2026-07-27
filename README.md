@@ -21,7 +21,7 @@ post-quantum signatures (SPHINCS+ / SLH-DSA), and what that would actually cost.
 | 6 | **NIST ACVP correctness gate** | **done** |
 | 7 | Baseline benchmarking | done |
 | 8 | Ethereum transaction simulator | done |
-| 9 | Optimization experiments | pending |
+| 9 | Optimization experiments | done |
 | 10 | Precompile simulation + gas model | pending |
 | 11 | Dashboard, report, migration proposal | pending |
 | 12 | Zero-knowledge feasibility (stretch) | pending |
@@ -115,6 +115,57 @@ for post-quantum authentication data. Leaving it free would make a 49 KB
 signature cost the same 21,000 gas as a 65-byte one, which is a denial-of-service
 vector. `Transaction::auth_data_gas` is exposed separately so phase 10 can price
 it both ways rather than burying the assumption.
+
+## Optimization results (phase 9)
+
+From `cargo run -p ky-bench --release --example optimize`:
+
+| Technique | Speedup | Notes |
+|---|---|---|
+| SHA-2 midstate precomputation | **1.52x** | Removes 49% of compression blocks |
+| Parallel, one task per signature | **11–13x** | 16 threads |
+| Parallel, one task per *key group* | 5.1x | A pessimisation — see below |
+| Algebraic batch verification | — | **Impossible** |
+| Hash-input memoisation | — | **Provably useless** |
+| Cross-layer parallelism | — | **Unavailable** |
+
+**Midstate precomputation.** Every SHA-2 tweakable hash begins with
+`PK.seed || padding`, which is exactly one compression block and constant for
+the lifetime of a key. Caching its compressed state removes one of the two
+blocks in every `F` call — 1,948 blocks per verification, 49% of the total.
+FIPS 205 pads to a block boundary deliberately so implementations can do this.
+Output is byte-identical to the reference, which is asserted by test.
+
+It buys 1.52x, not the 1.96x a pure-compression model predicts. Working back
+from that, compression is ~70% of verification time; the rest is address
+construction, output copying, and call overhead.
+
+**Parallelism is the big win**, and it is unglamorous. Signatures are
+independent, so 16 threads give 11–13x.
+
+**Two optimizations that each help can combine into one that hurts.** Grouping
+a batch by public key to share one hasher caps the number of parallel tasks at
+the number of distinct keys — 64 signatures from 4 senders becomes 4 tasks on a
+16-thread machine, and runs 2.6x *slower* than one task per signature. The setup
+it was saving is a single compression. `verify_batch_parallel_grouped` is kept
+in the codebase to document the mistake.
+
+### The negative results
+
+These matter more for a migration proposal than the wins do:
+
+- **Algebraic batch verification is impossible.** ECDSA and BLS batch because
+  their signatures live in a group and can be combined with random coefficients.
+  SLH-DSA verification is a chain of hash evaluations with strict data
+  dependencies; there is no algebraic structure to exploit. This is a property
+  of hash-based signatures, not of this implementation. A chain that today
+  amortizes signature checking across a block cannot expect to keep doing so.
+- **Hash-input memoization is provably useless.** Every tweakable hash call
+  includes its `ADRS`, which is unique per call by construction — that is
+  exactly what the address mechanism guarantees. A cache would never hit.
+- **Hypertree layers cannot be parallelized.** Each layer's recomputed root is
+  the message the layer above signs. Parallelism exists within a layer and
+  across signatures, never between layers.
 
 ### Reading the numbers honestly
 

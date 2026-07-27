@@ -557,8 +557,10 @@ dependencies = [
  "ky-hash",
  "ky-slhdsa",
  "rand",
+ "rayon",
  "serde",
  "serde_json",
+ "sha2",
  "sha3",
 ]
 
@@ -607,6 +609,7 @@ dependencies = [
  "hex",
  "ky-hash",
  "rand",
+ "rayon",
  "serde",
  "serde_json",
  "sha2",

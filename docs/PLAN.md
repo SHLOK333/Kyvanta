@@ -121,14 +121,27 @@ criterion is demonstrated, not merely until code compiles.
 
 ### Phase 9 — Optimization experiments
 Each experiment measured against the Phase 7 baseline, correctness re-verified.
-- [ ] **Batch verification** — amortize shared work across signatures
-- [ ] **Hash-input caching** — dedup repeated compressions
-- [ ] **WOTS chain precomputation** — reuse of the SHA-2 midstate after the
-      `PK.seed || padding` prefix, which is constant across every call
-- [ ] **Parallel verification** — `rayon` across FORS trees and hypertree layers
-- [ ] **Memory-access restructuring** — tree traversal locality
+- [x] **Batch verification** — measured. Algebraic batching is *impossible* for
+      hash-based signatures: no group structure to combine. Only per-key
+      midstate sharing and cross-signature parallelism are available.
+- [x] **Hash-input caching** — analysed and rejected. `ADRS` is unique per call
+      by construction, so a memoisation cache provably never hits.
+- [x] **WOTS chain precomputation** — the SHA-2 midstate after the
+      `PK.seed || padding` prefix. **1.52x**, removing 49% of compression blocks.
+      Byte-identical output, asserted by test.
+- [x] **Parallel verification** — `rayon` across signatures: **11-13x** on 16
+      threads. Cross-layer parallelism is unavailable (layers are sequential).
+- [x] **Memory-access restructuring** — found by measurement rather than by
+      design: the first optimised family heap-allocated a slice list per hash
+      call, ~2,000 allocations per verification, holding the gain to 1.11x.
+      Moving it to the stack recovered 1.52x.
 - **Exit:** A table of speedup vs. baseline per technique, with an honest account
-  of which ones did not help.
+  of which ones did not help. **Met** — see the README table and
+  `cargo run -p ky-bench --release --example optimize`. Three techniques are
+  reported as not working, two of them provably so.
+- Finding worth carrying into phase 10: grouping a batch by public key to share
+  a hasher is a *pessimisation*, since it caps parallel tasks at the number of
+  distinct keys while saving only a single compression.
 
 ### Phase 10 — Precompile simulation + gas model
 - [ ] Solidity SLH-DSA verifier in Foundry, measuring **real** EVM gas

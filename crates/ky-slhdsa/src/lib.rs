@@ -48,6 +48,7 @@
 //! more than idiomatic renaming.
 
 pub mod api;
+pub mod batch;
 pub mod error;
 pub mod fors;
 pub mod hypertree;
@@ -80,6 +81,32 @@ impl Slhdsa {
     /// Builds an instance for the given parameter set.
     pub fn new(params: ParamSet) -> Self {
         let hasher = params.hasher();
+        Slhdsa { params, hasher }
+    }
+
+    /// Builds an instance specialised for one `PK.seed`.
+    ///
+    /// For the SHA-2 parameter sets this precomputes the compression of the
+    /// constant `PK.seed || padding` prefix that begins every tweakable hash,
+    /// removing one compression block from each of the roughly two thousand
+    /// hash calls in a verification. Costs one compression to set up.
+    ///
+    /// For the SHAKE sets it is identical to [`Slhdsa::new`]. A sponge absorbs
+    /// at a 136-byte rate and the prefix does not reach a rate boundary, so
+    /// there is no permutation to hoist. That asymmetry is a finding in its own
+    /// right, not an omission.
+    ///
+    /// Output is unchanged either way -- see the equivalence tests in
+    /// `ky_hash::sha2_fast`.
+    pub fn optimized_for(params: ParamSet, pk_seed: &[u8]) -> Self {
+        let hasher: Box<dyn TweakableHash> = match params.family {
+            params::Family::Sha2 => Box::new(ky_hash::Sha2FastFamily::new(
+                params.n,
+                params.m,
+                pk_seed,
+            )),
+            params::Family::Shake => Box::new(ky_hash::ShakeFamily::new(params.n, params.m)),
+        };
         Slhdsa { params, hasher }
     }
 

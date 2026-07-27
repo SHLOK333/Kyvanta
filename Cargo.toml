@@ -20,7 +20,9 @@ ky-hash = { path = "crates/ky-hash" }
 ky-slhdsa = { path = "crates/ky-slhdsa" }
 ky-evm = { path = "crates/ky-evm" }
 
-sha2 = "0.10"
+# "compress" exposes the raw compression functions, which the midstate
+# precomputation in ky-hash::sha2_fast needs.
+sha2 = { version = "0.10", features = ["compress"] }
 sha3 = "0.10"
 hmac = "0.12"
 digest = "0.10"

@@ -95,13 +95,20 @@ impl Sha2Family {
         Hn::from_slice(&d[..self.n])
     }
 
-    /// MGF1 mask generation (RFC 8017) over `seed_parts`, filling `out`.
-    ///
-    /// Counted as primitive-only work: the caller has already recorded the
-    /// enclosing tweak.
-    fn mgf1(&self, use_512: bool, seed_parts: &[&[u8]], out: &mut [u8]) {
+}
+
+/// MGF1 mask generation (RFC 8017) over `seed_parts`, filling `out`.
+///
+/// Counted as primitive-only work: the caller has already recorded the
+/// enclosing tweak.
+///
+/// Free-standing because both the reference and the midstate-optimised SHA-2
+/// families need it and neither can hoist any work out of it -- MGF1 has no
+/// `PK.seed`-padded prefix.
+pub(crate) fn mgf1_into(use_512: bool, seed_parts: &[&[u8]], out: &mut [u8], counter: &HashCounter) {
+    {
         let h_len = if use_512 { 64 } else { 32 };
-        let seed_len = Self::total_len(seed_parts);
+        let seed_len: usize = seed_parts.iter().map(|p| p.len()).sum();
         let mut written = 0usize;
         let mut ctr: u32 = 0;
 
@@ -114,8 +121,7 @@ impl Sha2Family {
                 }
                 h.update(ctr.to_be_bytes());
                 out[written..written + take].copy_from_slice(&h.finalize()[..take]);
-                self.counter
-                    .record_extra(Primitive::Sha512, seed_len + 4, 64);
+                counter.record_extra(Primitive::Sha512, seed_len + 4, 64);
             } else {
                 let mut h = Sha256::new();
                 for p in seed_parts {
@@ -123,8 +129,7 @@ impl Sha2Family {
                 }
                 h.update(ctr.to_be_bytes());
                 out[written..written + take].copy_from_slice(&h.finalize()[..take]);
-                self.counter
-                    .record_extra(Primitive::Sha256, seed_len + 4, 32);
+                counter.record_extra(Primitive::Sha256, seed_len + 4, 32);
             }
             written += take;
             ctr += 1;
@@ -158,75 +163,12 @@ impl TweakableHash for Sha2Family {
     }
 
     fn prf_msg(&self, sk_prf: &[u8], opt_rand: &[u8], msg: &[u8]) -> Hn {
-        // HMAC is two primitive invocations: the inner hash over
-        // (block-sized padded key || data), and the outer over
-        // (block-sized padded key || inner digest).
-        if self.wide {
-            let mut mac = <Hmac<Sha512>>::new_from_slice(sk_prf)
-                .expect("HMAC accepts keys of any length");
-            mac.update(opt_rand);
-            mac.update(msg);
-            let tag = mac.finalize().into_bytes();
-            self.counter.record(
-                Tweak::PrfMsg,
-                Primitive::Sha512,
-                128 + opt_rand.len() + msg.len(),
-                64,
-            );
-            self.counter.record_extra(Primitive::Sha512, 128 + 64, 64);
-            Hn::from_slice(&tag[..self.n])
-        } else {
-            let mut mac = <Hmac<Sha256>>::new_from_slice(sk_prf)
-                .expect("HMAC accepts keys of any length");
-            mac.update(opt_rand);
-            mac.update(msg);
-            let tag = mac.finalize().into_bytes();
-            self.counter.record(
-                Tweak::PrfMsg,
-                Primitive::Sha256,
-                64 + opt_rand.len() + msg.len(),
-                32,
-            );
-            self.counter.record_extra(Primitive::Sha256, 64 + 32, 32);
-            Hn::from_slice(&tag[..self.n])
-        }
+        prf_msg_into(self.n, self.wide, sk_prf, opt_rand, msg, &self.counter)
     }
 
     fn h_msg(&self, r: &[u8], pk_seed: &[u8], pk_root: &[u8], msg: &[u8], out: &mut [u8]) {
         debug_assert_eq!(out.len(), self.m, "H_msg output must be exactly m bytes");
-
-        // Inner digest over the full message, then MGF1 expansion to m bytes.
-        // Only the inner hash touches the message, which is what keeps H_msg
-        // cheap for large payloads.
-        if self.wide {
-            let mut h = Sha512::new();
-            h.update(r);
-            h.update(pk_seed);
-            h.update(pk_root);
-            h.update(msg);
-            let inner = h.finalize();
-            self.counter.record(
-                Tweak::HMsg,
-                Primitive::Sha512,
-                r.len() + pk_seed.len() + pk_root.len() + msg.len(),
-                64,
-            );
-            self.mgf1(true, &[r, pk_seed, &inner], out);
-        } else {
-            let mut h = Sha256::new();
-            h.update(r);
-            h.update(pk_seed);
-            h.update(pk_root);
-            h.update(msg);
-            let inner = h.finalize();
-            self.counter.record(
-                Tweak::HMsg,
-                Primitive::Sha256,
-                r.len() + pk_seed.len() + pk_root.len() + msg.len(),
-                32,
-            );
-            self.mgf1(false, &[r, pk_seed, &inner], out);
-        }
+        h_msg_into(self.wide, r, pk_seed, pk_root, msg, out, &self.counter);
     }
 
     fn f(&self, pk_seed: &[u8], adrs: &Adrs, m1: &[u8]) -> Hn {
@@ -255,5 +197,96 @@ impl TweakableHash for Sha2Family {
 
     fn counter(&self) -> &HashCounter {
         &self.counter
+    }
+}
+
+/// `PRF_msg` for the SHA-2 family, shared by both implementations.
+///
+/// HMAC keys the hash rather than prefixing it, so there is no constant block
+/// to hoist and the midstate-optimised family gains nothing here. It is called
+/// once per signature, so that costs nothing worth measuring.
+pub(crate) fn prf_msg_into(
+    n: usize,
+    wide: bool,
+    sk_prf: &[u8],
+    opt_rand: &[u8],
+    msg: &[u8],
+    counter: &HashCounter,
+) -> Hn {
+    // HMAC is two primitive invocations: an inner hash over the block-sized
+    // padded key plus the data, and an outer hash over the padded key plus the
+    // inner digest.
+    if wide {
+        let mut mac = <Hmac<Sha512>>::new_from_slice(sk_prf).expect("HMAC accepts any key length");
+        mac.update(opt_rand);
+        mac.update(msg);
+        let tag = mac.finalize().into_bytes();
+        counter.record(
+            Tweak::PrfMsg,
+            Primitive::Sha512,
+            128 + opt_rand.len() + msg.len(),
+            64,
+        );
+        counter.record_extra(Primitive::Sha512, 128 + 64, 64);
+        Hn::from_slice(&tag[..n])
+    } else {
+        let mut mac = <Hmac<Sha256>>::new_from_slice(sk_prf).expect("HMAC accepts any key length");
+        mac.update(opt_rand);
+        mac.update(msg);
+        let tag = mac.finalize().into_bytes();
+        counter.record(
+            Tweak::PrfMsg,
+            Primitive::Sha256,
+            64 + opt_rand.len() + msg.len(),
+            32,
+        );
+        counter.record_extra(Primitive::Sha256, 64 + 32, 32);
+        Hn::from_slice(&tag[..n])
+    }
+}
+
+/// `H_msg` for the SHA-2 family, shared by both implementations.
+///
+/// An inner hash over the whole message, then an MGF1 expansion to `m` bytes.
+/// Only the inner hash touches the message, which keeps this cheap for large
+/// payloads. Like `PRF_msg`, it has no hoistable prefix.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn h_msg_into(
+    wide: bool,
+    r: &[u8],
+    pk_seed: &[u8],
+    pk_root: &[u8],
+    msg: &[u8],
+    out: &mut [u8],
+    counter: &HashCounter,
+) {
+    if wide {
+        let mut h = Sha512::new();
+        h.update(r);
+        h.update(pk_seed);
+        h.update(pk_root);
+        h.update(msg);
+        let inner = h.finalize();
+        counter.record(
+            Tweak::HMsg,
+            Primitive::Sha512,
+            r.len() + pk_seed.len() + pk_root.len() + msg.len(),
+            64,
+        );
+        mgf1_into(true, &[r, pk_seed, &inner], out, counter);
+    } else {
+        let mut h = Sha256::new();
+        h.update(r);
+        h.update(pk_seed);
+        h.update(pk_root);
+        h.update(msg);
+        let inner = h.finalize();
+        counter.record(
+            Tweak::HMsg,
+            Primitive::Sha256,
+            r.len() + pk_seed.len() + pk_root.len() + msg.len(),
+            32,
+        );
+        mgf1_into(false, &[r, pk_seed, &inner], out, counter);
     }
 }

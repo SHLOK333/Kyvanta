@@ -16,6 +16,7 @@
 //! - [`family`] -- the [`TweakableHash`] trait implemented by both families
 //! - [`shake`] -- SHAKE256 instantiation
 //! - [`sha2_family`] -- SHA-2 instantiation
+//! - [`sha2_fast`] -- SHA-2 with midstate precomputation (phase 9)
 //! - [`counter`] -- invocation and primitive-operation counting
 //!
 //! ## Example
@@ -35,6 +36,7 @@
 pub mod adrs;
 pub mod counter;
 pub mod family;
+pub mod sha2_fast;
 pub mod sha2_family;
 pub mod shake;
 
@@ -42,6 +44,7 @@ pub use adrs::{Adrs, AdrsType};
 pub use counter::{HashCounter, HashCounts, Primitive, Tweak};
 pub use family::{Hn, TweakableHash, MAX_M, MAX_N};
 pub use sha2_family::Sha2Family;
+pub use sha2_fast::Sha2FastFamily;
 pub use shake::ShakeFamily;
 
 #[cfg(test)]

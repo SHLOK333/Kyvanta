@@ -95,6 +95,7 @@ pub struct HashCounter {
     sha512_blocks: AtomicU64,
     keccak_perms: AtomicU64,
     input_bytes: AtomicU64,
+    saved_blocks: AtomicU64,
 }
 
 impl HashCounter {
@@ -144,6 +145,19 @@ impl HashCounter {
         self.input_bytes.fetch_add(input_len as u64, Ordering::Relaxed);
     }
 
+    /// Records compression blocks avoided by an optimisation.
+    ///
+    /// Optimised families still report their *reference* cost through
+    /// [`HashCounter::record`], so that hash-operation figures stay comparable
+    /// across implementations and the phase 10 gas model does not silently
+    /// change meaning when a faster verifier is swapped in. The work actually
+    /// skipped is tracked here instead, which makes the saving explicit rather
+    /// than inferred from a wall-clock difference.
+    #[inline]
+    pub fn record_saved_blocks(&self, _prim: Primitive, blocks: u64) {
+        self.saved_blocks.fetch_add(blocks, Ordering::Relaxed);
+    }
+
     /// Resets every counter to zero.
     pub fn reset(&self) {
         for slot in [
@@ -157,6 +171,7 @@ impl HashCounter {
             &self.sha512_blocks,
             &self.keccak_perms,
             &self.input_bytes,
+            &self.saved_blocks,
         ] {
             slot.store(0, Ordering::Relaxed);
         }
@@ -177,6 +192,7 @@ impl HashCounter {
             sha512_blocks: g(&self.sha512_blocks),
             keccak_perms: g(&self.keccak_perms),
             input_bytes: g(&self.input_bytes),
+            saved_blocks: g(&self.saved_blocks),
         }
     }
 }
@@ -194,6 +210,9 @@ pub struct HashCounts {
     pub sha512_blocks: u64,
     pub keccak_perms: u64,
     pub input_bytes: u64,
+    /// Compression blocks skipped by an optimisation. Zero for the reference
+    /// implementations; see [`HashCounter::record_saved_blocks`].
+    pub saved_blocks: u64,
 }
 
 impl HashCounts {
@@ -225,6 +244,7 @@ impl HashCounts {
             sha512_blocks: self.sha512_blocks - earlier.sha512_blocks,
             keccak_perms: self.keccak_perms - earlier.keccak_perms,
             input_bytes: self.input_bytes - earlier.input_bytes,
+            saved_blocks: self.saved_blocks - earlier.saved_blocks,
         }
     }
 }
