@@ -1,0 +1,19 @@
+[package]
+name = "ky-cli"
+description = "Kyvanta developer command line: keygen, sign, verify, benchmark, report"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "ky"
+path = "src/main.rs"
+
+[dependencies]
+ky-hash.workspace = true
+ky-slhdsa.workspace = true
+ky-evm.workspace = true
+clap.workspace = true
+hex.workspace = true
+serde_json.workspace = true
