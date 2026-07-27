@@ -1,0 +1,45 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/ky-hash",
+    "crates/ky-slhdsa",
+    "crates/ky-evm",
+    "crates/ky-bench",
+    "crates/ky-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/SHLOK333/Kyvanta"
+
+[workspace.dependencies]
+ky-hash = { path = "crates/ky-hash" }
+ky-slhdsa = { path = "crates/ky-slhdsa" }
+ky-evm = { path = "crates/ky-evm" }
+
+sha2 = "0.10"
+sha3 = "0.10"
+hmac = "0.12"
+digest = "0.10"
+k256 = { version = "0.13", features = ["ecdsa"] }
+rand = "0.8"
+rayon = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+hex = "0.4"
+thiserror = "1"
+clap = { version = "4", features = ["derive"] }
+criterion = "0.5"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+
+# Benchmarks must not be measured against a debug build.
+[profile.bench]
+inherits = "release"
+debug = true
