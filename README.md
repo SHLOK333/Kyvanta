@@ -20,7 +20,7 @@ post-quantum signatures (SPHINCS+ / SLH-DSA), and what that would actually cost.
 | 5 | Key generation + signing | done |
 | 6 | **NIST ACVP correctness gate** | **done** |
 | 7 | Baseline benchmarking | done |
-| 8 | Ethereum transaction simulator | pending |
+| 8 | Ethereum transaction simulator | done |
 | 9 | Optimization experiments | pending |
 | 10 | Precompile simulation + gas model | pending |
 | 11 | Dashboard, report, migration proposal | pending |
@@ -75,6 +75,46 @@ Two further observations:
 - **The SHA-2 sets run ~6x faster than the SHAKE sets on this host**, almost
   entirely because SHA-NI accelerates SHA-256 while Keccak has no equivalent on
   x86. This is a hardware artifact, not a property of the schemes.
+
+## Block capacity (phase 8)
+
+From `cargo run -p ky-evm --release --example capacity`:
+
+| Scheme | Gas/tx | Size/tx | Tx/block | TPS | Block size |
+|---|---|---|---|---|---|
+| ECDSA-secp256k1 | 21,000 | 109 B | 1,428 | 119.0 | 152 KB |
+| SLH-DSA-SHA2-128s | 147,208 | 7.7 KB | 203 | 16.9 | 1.5 MB |
+| SLH-DSA-SHA2-192s | 281,352 | 15.9 KB | 106 | 8.8 | 1.6 MB |
+| SLH-DSA-SHA2-256f | 819,720 | 48.8 KB | 36 | 3.0 | 1.7 MB |
+
+At a 30M gas limit, the best post-quantum parameter set gives **14% of
+Ethereum's current throughput** — 17 TPS against 119 — while pushing sustained
+bandwidth from 12.7 KB/s to 131 KB/s. Fewer transactions, an order of magnitude
+more bytes.
+
+Three findings that were not obvious going in:
+
+- **There is no public key recovery.** ECDSA lets `ecrecover` reconstruct the
+  sender from the signature, which is why Ethereum transactions omit the public
+  key. Hash-based signatures have no such operation, so every post-quantum
+  transaction must carry its key. This is structural, and it rules out any
+  migration design that assumes the sender is derivable from the signature.
+- **The mempool story runs the other way.** Because the key is carried, a node
+  identifies the sender with one Keccak hash instead of a full curve recovery,
+  so nonce and balance checks run *before* the expensive verification. The
+  scheme with 7.8 KB signatures has the **cheaper reject path** for junk
+  traffic.
+- **Wallets must over-reserve gas.** The gas limit is a signed field, so it must
+  be fixed before the signature it pays for exists. A sender has to budget the
+  worst case (every byte non-zero at 16 gas); the real cost lands slightly under
+  it, and varies between otherwise identical transfers.
+
+The gas figures depend on one modelling decision: Ethereum does not charge
+calldata gas for the 65-byte ECDSA signature today, and Kyvanta *does* charge
+for post-quantum authentication data. Leaving it free would make a 49 KB
+signature cost the same 21,000 gas as a 65-byte one, which is a denial-of-service
+vector. `Transaction::auth_data_gas` is exposed separately so phase 10 can price
+it both ways rather than burying the assumption.
 
 ### Reading the numbers honestly
 

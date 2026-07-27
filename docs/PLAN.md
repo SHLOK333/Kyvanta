@@ -101,14 +101,23 @@ criterion is demonstrated, not merely until code compiles.
 - **Exit:** A reproducible `metrics.json` comparing ECDSA against 12 SLH-DSA sets.
 
 ### Phase 8 — Ethereum transaction simulator (`ky-evm`)
-- [ ] PQ transaction type: `{sender, receiver, amount, nonce, sig}`
-- [ ] Keccak-256 signing hash over canonical encoding
-- [ ] Account state: balances, nonces
-- [ ] State transition with nonce/balance/signature validation
-- [ ] Mempool that rejects invalid signatures
-- [ ] Block builder + throughput measurement
+- [x] PQ transaction type. Built as `{receiver, amount, nonce, param_set,
+      public_key, sig}`: the sender is *derived* from the carried public key
+      rather than stated, as Ethereum derives it from the recovered key. Stating
+      it would add 20 bytes and a consistency check that can only ever fail.
+      The public key must be carried because hash-based signatures have no
+      recovery operation.
+- [x] Keccak-256 signing hash over canonical encoding
+- [x] Account state: balances, nonces
+- [x] State transition with nonce/balance/signature validation
+- [x] Mempool that rejects invalid signatures
+- [x] Block builder + throughput measurement
 - **Exit:** A block of PQ transactions applies correctly; tampered transactions
-  are rejected with a specific reason.
+  are rejected with a specific reason. **Met** -- 43 tests in `ky-evm`, plus
+  `cargo run -p ky-evm --release --example capacity` for the capacity table.
+- Note: the mempool validates against committed state, so it does not queue a
+  sender's second nonce. Deliberate: pending-nonce tracking changes which
+  transactions are admitted, not what admitting one costs.
 
 ### Phase 9 — Optimization experiments
 Each experiment measured against the Phase 7 baseline, correctness re-verified.
