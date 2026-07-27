@@ -1,0 +1,16 @@
+/target
+**/*.rs.bk
+
+# Foundry
+/contracts/out
+/contracts/cache
+/contracts/broadcast
+
+# Generated benchmark output
+/results/*.json
+/web/metrics.json
+
+# The full 68 MB upstream ACVP dumps; scripts/extract_vectors.py reduces these
+# to the committed subset in vectors/.
+/vectors/sigGen.json
+/vectors/sigVer.json
